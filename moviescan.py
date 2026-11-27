@@ -28,14 +28,17 @@ MOVIE_COUNTS = ("movies", "with_extra_files", "extra_files", "extra_bytes",
                 "strays", "missing_folders", "unmapped")
 
 
-def run_movie_scan(settings, progress=print):
-    """Compare Radarr's movies with what's in their folders. Returns a dictionary."""
-    config = libmanager.config(settings, "movies")
+def run_movie_scan(settings, progress=print, role="movies", app="Radarr"):
+    """Compare the manager's movies with what's in their folders. Returns a dictionary.
+
+    `role`/`app` let the same engine serve Whisparr V3 (role="adult",
+    app="Whisparr"); the defaults keep the Movies tab unchanged."""
+    config = libmanager.config(settings, role)
     path_map = config["path_map"]
 
-    progress("Asking Radarr for its movies")
-    movies = libmanager.movies(settings)
-    progress(f"Radarr knows {len(movies)} movies")
+    progress(f"Asking {app} for its movies")
+    movies = libmanager.movies(settings, role)
+    progress(f"{app} knows {len(movies)} movies")
 
     groups, missing_folders, unmapped = [], [], []
     movie_folders = set()   # every movie folder, for spotting strays
@@ -68,7 +71,7 @@ def run_movie_scan(settings, progress=print):
         if not untracked:
             continue  # only the tracked file (or nothing): no duplicates
 
-        entries = [file_entry(f, folder, tracked=True, app_file=radarr_file, app_name="Radarr")
+        entries = [file_entry(f, folder, tracked=True, app_file=radarr_file, app_name=app)
                    for f in files if tracked_path and same_path(f, tracked_path)]
         entries += [file_entry(f, folder) for f in sorted(untracked)]
         groups.append({

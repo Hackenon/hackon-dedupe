@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from cache import FingerprintCache
-from mediatools import video_files
+from mediatools import AUDIO_TYPES, audio_files, video_files, _kbps
 
 PROBE_TIMEOUT_SECONDS = 60
 SIMULTANEOUS = 4  # files read at the same time; it's network-bound, not CPU-bound
@@ -28,6 +28,12 @@ SIMULTANEOUS = 4  # files read at the same time; it's network-bound, not CPU-bou
 CODEC_NAMES = {
     "h264": "x264", "hevc": "x265", "av1": "AV1", "vp9": "VP9", "mpeg4": "XviD/MPEG-4",
     "mpeg2video": "MPEG-2", "vc1": "VC-1", "wmv3": "WMV", "msmpeg4v3": "DivX 3",
+}
+
+AUDIO_CODEC_NAMES = {
+    "flac": "FLAC", "mp3": "MP3", "aac": "AAC", "alac": "ALAC", "opus": "Opus",
+    "vorbis": "Vorbis", "wmav2": "WMA", "wmav1": "WMA", "pcm_s16le": "WAV/PCM",
+    "ape": "APE", "wavpack": "WavPack",
 }
 
 
@@ -39,7 +45,10 @@ def ffprobe_path():
 
 
 def probe(path):
-    """Return {"resolution", "codec", "length"} for one video, or None if unreadable."""
+    """Return {"resolution", "codec", "length"} for one media file, or None.
+    Audio files are read for format/bitrate/length instead of resolution/codec."""
+    if Path(path).suffix.lower() in AUDIO_TYPES:
+        return probe_audio(path)
     command = [
         ffprobe_path(), "-v", "error",
         "-probesize", "10M", "-analyzeduration", "5M",  # cap how much is read
@@ -61,6 +70,37 @@ def probe(path):
     return {
         "resolution": f"{stream['width']}x{stream['height']}" if stream.get("width") else "",
         "codec": CODEC_NAMES.get(stream.get("codec_name", ""), (stream.get("codec_name") or "").upper()),
+        "length": f"{hours}:{rest // 60:02d}:{rest % 60:02d}" if seconds else "",
+    }
+
+
+def probe_audio(path):
+    """Return {"resolution"(=bitrate), "codec"(=format), "length"} for one audio
+    file, or None. Bitrate goes in "resolution" so it renders where video shows
+    resolution; format goes in "codec". Keeps the same keys the page expects."""
+    command = [
+        ffprobe_path(), "-v", "error",
+        "-select_streams", "a:0",
+        "-show_entries", "stream=codec_name,bit_rate:format=duration,bit_rate",
+        "-of", "json", str(path),
+    ]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=PROBE_TIMEOUT_SECONDS)
+        data = json.loads(result.stdout or "{}")
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+        return None
+    streams = data.get("streams") or []
+    if not streams:
+        return None
+    stream = streams[0]
+    fmt = data.get("format") or {}
+    bitrate = stream.get("bit_rate") or fmt.get("bit_rate")
+    seconds = float(fmt.get("duration") or 0)
+    hours, rest = divmod(int(seconds), 3600)
+    codec = stream.get("codec_name", "")
+    return {
+        "resolution": _kbps(bitrate),
+        "codec": AUDIO_CODEC_NAMES.get(codec, (codec or "").upper()),
         "length": f"{hours}:{rest // 60:02d}:{rest % 60:02d}" if seconds else "",
     }
 
@@ -110,7 +150,7 @@ def add_details(results, progress=print, cache=None):
     def work(item):
         target, path = item
         if path.is_dir():  # stray folder: use its largest video
-            videos = video_files(path)
+            videos = video_files(path) or audio_files(path)
             if not videos:
                 return target, None
             path = max(videos, key=lambda p: p.stat().st_size)

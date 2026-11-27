@@ -47,6 +47,24 @@ ROLES = {
         "single": True,
         "auth": "api_key",
     },
+    "adult": {
+        "name": "Adult library manager",
+        "blurb": "Says which scene (or movie) file is the real copy to keep.",
+        "single": True,
+        "auth": "api_key",
+    },
+    "music": {
+        "name": "Music library manager",
+        "blurb": "Says which track file is the real copy to keep.",
+        "single": True,
+        "auth": "api_key",
+    },
+    "comics": {
+        "name": "Comics library manager",
+        "blurb": "Says which comic/issue file is the real copy to keep.",
+        "single": True,
+        "auth": "api_key",
+    },
 }
 
 # ------------------------------------------------------------- providers
@@ -73,11 +91,19 @@ PROVIDERS = {
     "radarr": {
         "role": "movies", "name": "Radarr", "port": 7878,
         "status": "available", "auth": "api_key", "kind": "arr",
+        "about": "Radarr (free, radarr.video) manages a movie collection: it downloads, renames and "
+                 "sorts movies, and knows exactly which file belongs to each movie. Connected here, this "
+                 "app can tell the real copy from leftovers with certainty, find stray and empty folders "
+                 "Radarr doesn't know about, and ask Radarr to rescan after a clean-up.",
     },
     # TV library manager
     "sonarr": {
         "role": "tv", "name": "Sonarr", "port": 8989,
         "status": "available", "auth": "api_key", "kind": "arr",
+        "about": "Sonarr (free, sonarr.tv) manages TV shows: it downloads, renames and sorts episodes, "
+                 "and knows exactly which file belongs to each episode. Connected here, this app can tell "
+                 "the real copy from leftovers with certainty, find stray and empty folders Sonarr doesn't "
+                 "know about, and ask Sonarr to rescan after a clean-up.",
     },
     "medusa": {
         "role": "tv", "name": "Medusa", "port": 8081,
@@ -86,6 +112,43 @@ PROVIDERS = {
     "sickgear": {
         "role": "tv", "name": "SickGear", "port": 8081,
         "status": "planned", "auth": "api_key", "kind": "medusa",
+    },
+    # adult library manager -- same "arr" API dialect as Radarr/Sonarr, on its
+    # own role so it sits beside them rather than fighting for the movie slot.
+    # One app, two editions (auto-detected): V3 "Eros" is Radarr-shaped
+    # (scene/movie), V2 is Sonarr-shaped (studio/episode). Both speak /api/v3.
+    "whisparr": {
+        "role": "adult", "name": "Whisparr", "port": 6969,
+        "status": "available", "auth": "api_key", "kind": "arr",
+        "about": "Whisparr (free, whisparr.com) is the adult member of the *arr family: it downloads, "
+                 "renames and files your grown-up collection, and knows exactly which file is the real "
+                 "one. Connected here, this app tells the keeper from the leftovers with certainty, finds "
+                 "stray and empty folders Whisparr doesn't know about, and asks it to rescan after a tidy-up. "
+                 "It auto-detects your edition -- V3 \"Eros\" (scenes) or V2 (studios) -- so you don't have to pick.",
+    },
+    # music library manager -- Lidarr is a Servarr app too, but on /api/v1 with
+    # an Artist -> Album -> Track -> TrackFile model, so it gets its own client
+    # (lidarr.py) and its own "lidarr" kind rather than the shared "arr" one.
+    "lidarr": {
+        "role": "music", "name": "Lidarr", "port": 8686,
+        "status": "available", "auth": "api_key", "kind": "lidarr",
+        "about": "Lidarr (free, lidarr.audio) manages a music collection: it downloads, renames and "
+                 "sorts tracks, and knows exactly which file belongs to each track. Connected here, this "
+                 "app tells the real copy from the leftovers with certainty, finds stray and empty folders "
+                 "Lidarr doesn't know about, and asks it to rescan after a clean-up. Byte-identical dupes "
+                 "are caught too; matching the same song across different formats or bitrates is a later add.",
+    },
+    # comics library manager -- Mylar3 is *arr-style but speaks the older
+    # SickBeard "?cmd=" API (apikey in the query), not Servarr v1/v3, so it has
+    # its own mylar.py client and its own "mylar" kind.
+    "mylar3": {
+        "role": "comics", "name": "Mylar3", "port": 8090,
+        "status": "available", "auth": "api_key", "kind": "mylar",
+        "about": "Mylar3 (free, github.com/mylar3/mylar3) is the comics manager of the *arr world: it "
+                 "downloads, renames and files your comic and manga issues, and knows which file belongs "
+                 "to each issue. Connected here, this app tells the real copy from the leftovers, finds "
+                 "stray and empty folders Mylar3 doesn't know about, and flags byte-identical dupes. "
+                 "(Mylar3 uses its own older API, so it's wired up separately from the Servarr apps.)",
     },
 }
 

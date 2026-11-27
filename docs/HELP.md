@@ -6,14 +6,15 @@ A friendly guide to using the app.
 Finds duplicate and leftover photos, movies and TV in your library, shows them in a retro
 green-screen web page, and moves the extras you choose into a `_review` folder — **nothing is
 deleted without you**, and every move can be undone. It works on its own, or smarter when you
-connect Radarr, Sonarr, and a media server (Plex or Jellyfin).
+connect Radarr, Sonarr, Whisparr, Lidarr, and a media server (Plex or Jellyfin).
 
 ## The pages
 - **PHOTO SCAN** — pick a folder (local or a network share like `\\nas\Photos`) and scan it for
   duplicate photos and videos.
 - **MOVIES / TV** — cross-check your library against Radarr / Sonarr to find extra copies and stray
-  folders, or **SCAN FOLDER** to scan any folder of movies/TV with no library manager.
-- **SETUP** — pick and connect your apps (a media server, Plex or Jellyfin, plus the Radarr/Sonarr library managers), set options, and (first run) discover your servers.
+  folders, or **SCAN FOLDER** to scan any folder of movies/TV with no library manager. Once you connect
+  **Whisparr**, an **ADULT** tab appears; connect **Lidarr** and a **MUSIC** tab appears; connect **Mylar3** and a **COMICS** tab appears, each working the same way.
+- **SETUP** — pick and connect your apps (a media server, Plex or Jellyfin, plus the Radarr/Sonarr/Whisparr/Lidarr/Mylar3 library managers), set options, and (first run) discover your servers.
 - **ERRORS** — appears only if something went wrong; lists anything logged on this computer.
 
 ## Photo scan, step by step
@@ -71,28 +72,46 @@ manager** (Radarr/Sonarr). An app's settings appear only once you select it; app
 yet (Emby, Medusa/SickGear) show as **coming soon**.
 
 - **Radarr / Sonarr** — enter the address and API key (Settings > General > Security in each app).
+- **Whisparr (adult)** — connects exactly like Radarr/Sonarr: address and API key. It auto-detects your edition — V3 “Eros” (scenes) or V2 (studios) — so there's nothing to pick. Its tab is labelled **ADULT**, stays hidden until you connect it, and glows pink instead of green so it's unmistakable at a glance; the copy stays light and clean.
+- **Lidarr (music)** — connects like the others: address and API key. It cross-checks your music library the same way (Lidarr tracks the real file for each track; extra audio files are flagged), finds byte-identical copies, and reads format/bitrate/length with GET DETAILS. Its tab is labelled **MUSIC**, stays hidden until connected, and glows indigo.
   **TEST CONNECTION** checks it and maps your folders. **GRAB KEY FROM SERVER** can read the key
   automatically if that server allows local access without a sign-in (with a warning about what
   that means).
+- **Mylar3 (comics)** — connects with an address and API key (enable the API and generate a key in
+  Mylar3 under **Configuration > Web Interface > API**; default port **8090**). Mylar3 is older than the
+  *arr apps and speaks its own command-style API, so it's wired up separately, but it works the same way
+  for you: the issue files Mylar3 tracks are the keepers, any other comic file (`.cbz`, `.cbr`, `.cb7`,
+  `.cbt`, `.cba`, `.pdf`) in a series folder is flagged as a possible duplicate, and stray folders are
+  listed too. Its tab is labelled **COMICS**, stays hidden until connected, and glows soft yellow.
 - **Plex** — **SIGN IN WITH PLEX** uses Plex's own page (your password never reaches the app), or
   **PROBE FOR BACKDOOR** if Plex trusts your network. You can revoke access anytime in your Plex
   account's Authorized Devices.
 - **Jellyfin** — enter the address (e.g. `http://localhost:8096`) and an **API key** created in
   Jellyfin's **Dashboard > API Keys**. **TEST CONNECTION** checks it and maps your library folders.
   (The same key works for Emby, which is coming soon.)
-- **PROBE LOCAL NETWORK** (first run) — scans only your own network for Radarr, Sonarr, Plex, Jellyfin/Emby and Medusa/SickGear, and
+- **PROBE LOCAL NETWORK** (first run) — scans only your own network for Radarr, Sonarr, Whisparr, Lidarr, Mylar3, Plex, Jellyfin/Emby and Medusa/SickGear, and
   offers to fill them in. Same-server addresses are grouped and the faster one is marked.
-- **Options** — grouped into sub-sections: **Video details** (read after a scan or during every
-  scan), **FFprobe** (**GET FFMPEG** downloads the video-detail tool for you — no manual install),
+- **Options** — grouped into sub-sections: **Appearance** (see below), **Video details** (read after a
+  scan or during every scan), **FFprobe** (**GET FFMPEG** downloads the video-detail tool for you — no
+  manual install),
   **Default move locations** (a per-app folder for moved Movies/TV files), **Bug reports**, and
   **Security** (key storage and an HTTP warning). Each Settings section (Radarr, Sonarr, Plex,
   Options) folds so you can collapse what you're not using.
+- **Appearance — lock to one colour** — normally each tab has its own phosphor colour (green, pink,
+  indigo, yellow) and the screen flips green/amber now and then. Tick **Lock the whole app to one
+  colour** and pick a preset (green, amber, pink, indigo, yellow) or a **custom** colour from the
+  picker or a hex value, then **APPLY** — every page uses just that colour, with no cycling or glitch
+  flip. A custom colour applies live and asks you to keep it; if you don't confirm within 10 seconds it
+  reverts on its own, so a hard-to-read colour can never lock you out.
 
 ## Bug reports
 If something unexpected breaks, it's logged on **this computer only** — a banner says so and
 **nothing is sent**. **REVIEW & REPORT** shows exactly what a report contains (API keys, network
-addresses and your Windows username are removed; file/folder names are not), and you submit it on
-GitHub yourself, or dismiss it.
+addresses and your Windows username are removed; file/folder names are not). From there:
+- **Report Bug to the Developer** — opens a prefilled GitHub issue; nothing leaves your computer until you press Submit there (or copy the report and send it yourself). Once reported, this button is disabled so the same bug can't be filed twice.
+- **Check bug report** — appears after you've reported one, and looks up its status on GitHub (open or closed) without leaving the app. If the issue still isn't on GitHub five minutes later, Report is re-enabled so you can try again. Status checks work for public repositories only and use no token.
+- **Remove bug report** — permanently deletes that error's log from this computer.
+- **Dismiss** — stops the reminder banner but keeps the log.
 
 ## Troubleshooting
 - **Movies/TV manager scan unavailable** — connect Radarr/Sonarr in Setup for the smart scan; you can still **SCAN FOLDER** on any folder without them.

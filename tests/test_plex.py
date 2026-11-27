@@ -22,11 +22,12 @@ class TestPlex(unittest.TestCase):
             {"type": "movie", "key": 1, "title": "Movies", "Location": [{"path": "/m"}]},
             {"type": "show", "key": 2, "title": "TV", "Location": [{"path": "/t"}, {"path": ""}]},
             {"type": "photo", "key": 3, "title": "Pics", "Location": [{"path": "/p"}]},
-            {"type": "artist", "key": 4, "title": "Music", "Location": [{"path": "/mus"}]},  # skip
+            {"type": "artist", "key": 4, "title": "Music", "Location": [{"path": "/mus"}]},  # -> Music
+            {"type": "collection", "key": 5, "title": "Collections", "Location": [{"path": "/c"}]},  # unknown -> skip
         ]}}
         with mock.patch.object(plex, "_request", return_value=container):
             libs = plex.libraries("u", "cid", "tok")
-        self.assertEqual([l["type"] for l in libs], ["Movies", "TV", "Photos"])
+        self.assertEqual([l["type"] for l in libs], ["Movies", "TV", "Photos", "Music"])
         self.assertEqual(libs[0]["key"], "1")
         self.assertEqual(libs[1]["folders"], ["/t"])      # blank path filtered
 

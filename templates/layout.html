@@ -23,6 +23,33 @@
       --bg: #1a1000;
       --amber: #33ff66;       /* commands flip to green in amber mode */
     }
+    /* ---- Whisparr: hot-pink phosphor, matching its logo ---- */
+    body.pink {
+      --phos: #ff4fb5;        /* Whisparr pink */
+      --rgb: 255, 79, 181;
+      --dim: #b3356f;
+      --dark: #3a0f26;
+      --bg: #1a040f;
+      --amber: #33ff66;       /* commands flip to green, like amber mode */
+    }
+    /* ---- Lidarr: indigo phosphor (the 4th colour) ---- */
+    body.indigo {
+      --phos: #7c6fff;        /* indigo */
+      --rgb: 124, 111, 255;
+      --dim: #534aa6;
+      --dark: #1c1740;
+      --bg: #0b0920;
+      --amber: #33ff66;       /* commands flip to green, like amber mode */
+    }
+    /* ---- Mylar3 (comics): soft lemon, the 5th colour (yellow, not amber) ---- */
+    body.yellow {
+      --phos: #e8e24e;        /* soft lemon */
+      --rgb: 232, 226, 78;
+      --dim: #8f8c30;
+      --dark: #2e2d0f;
+      --bg: #141407;
+      --amber: #33ff66;       /* commands flip to green, like amber mode */
+    }
     * { box-sizing: border-box; }
     body {
       margin: 0;
@@ -294,14 +321,20 @@
     .confirm-actions { display: flex; gap: 12px; justify-content: flex-end; }
 
   </style>
+  {% if theme_lock.enabled and theme_lock.custom_css %}
+  <style>body.customtheme { {{ theme_lock.custom_css }} }</style>
+  {% endif %}
 </head>
-<body>
+<body class="{% if theme_lock.enabled %}{{ theme_lock.class }}{% else %}{% block body_class %}{% endblock %}{% endif %}"{% if theme_lock.enabled %} data-theme-lock="1"{% endif %}>
   <header>
 <img src="/assets/logo-hackon-static.svg" alt="HackOn — Photo & Video DeDupe" class="logo">
     <nav>
       <a href="/" class="{{ 'active' if request.endpoint == 'start' }}">PHOTO SCAN</a>
       <a href="/movies" class="{{ 'active' if request.endpoint == 'movies_page' }}">MOVIES</a>
       <a href="/tv" class="{{ 'active' if request.endpoint == 'tv_page' }}">TV</a>
+      {% if show_adult_tab %}<a href="/whisparr" class="{{ 'active' if request.endpoint == 'whisparr_page' }}">ADULT</a>{% endif %}
+      {% if show_music_tab %}<a href="/music" class="{{ 'active' if request.endpoint == 'music_page' }}">MUSIC</a>{% endif %}
+      {% if show_comics_tab %}<a href="/comics" class="{{ 'active' if request.endpoint == 'comics_page' }}">COMICS</a>{% endif %}
       <a href="/setup" class="{{ 'active' if request.endpoint == 'setup' }}">SETUP</a>
       <a href="/help" class="{{ 'active' if request.endpoint == 'help_page' }}">HELP</a>
       {% if has_errors %}
@@ -573,8 +606,10 @@
     let clicksLeft = randomClickCount();
 
     function glitch() {
+      if (document.body.dataset.themeLock) return;   // colour is locked: no glitch, no flip
       document.body.classList.add("glitching");
-      setTimeout(() => document.body.classList.toggle("amber"), 220);  // flip mid-glitch
+      // flip green <-> amber mid-glitch, but never fight a pink-locked tab (Whisparr)
+      setTimeout(() => { if (!document.body.classList.contains("pink") && !document.body.classList.contains("indigo") && !document.body.classList.contains("yellow")) document.body.classList.toggle("amber"); }, 220);
       setTimeout(() => document.body.classList.remove("glitching"), 450);
     }
 

@@ -3,6 +3,10 @@
 {% block subtitle %}<p>BUG REPORT :: #{{ error_id }} <span class="cursor"></span></p>{% endblock %}
 
 {% block main %}
+  <style>
+    .report-link.disabled { pointer-events: none; }
+    .report-link.disabled button { opacity: .45; cursor: not-allowed; }
+  </style>
   <h2 class="fixed">Report a bug</h2>
   <div class="panel">
     <p>&gt;&gt; NOTHING HAS BEEN SENT. A REPORT ONLY LEAVES THIS COMPUTER IF YOU OPEN THE GITHUB ISSUE
@@ -20,9 +24,10 @@
     </table>
     <div class="row">
       {% if issue_url %}
-        <a href="{{ issue_url }}" target="_blank" rel="noopener"><button>&#9654; OPEN GITHUB ISSUE ({{ repo }})</button></a>
+        <a href="{{ issue_url }}" id="report-link" class="report-link{% if reported %} disabled{% endif %}" target="_blank" rel="noopener"><button{% if reported %} disabled{% endif %}>&#9654; REPORT BUG TO THE DEVELOPER</button></a>
       {% endif %}
       <button class="secondary" id="copy-report">COPY REPORT</button>
+      <button class="secondary" id="check-report" {% if not reported %}hidden{% endif %}>&#9654; CHECK BUG REPORT</button>
       <span id="copy-result" class="meta"></span>
     </div>
     {% if not issue_url %}
@@ -36,8 +41,10 @@
       </span>
       <button class="secondary" id="dismiss" {% if dismissed %}hidden{% endif %}>DISMISS THIS ERROR</button>
       <button class="secondary" id="restore" {% if not dismissed %}hidden{% endif %}>KEEP REMINDING ME</button>
+      <button class="secondary" id="remove-bug">&#9654; REMOVE BUG REPORT</button>
       {% if next_error %}<a href="/bug/{{ next_error }}">&gt; NEXT ERROR ({{ others }} MORE OPEN)</a>{% endif %}
     </div>
+    <div id="github-status" class="meta" {% if not reported %}hidden{% endif %}>{% if reported %}&gt;&gt; CLICK CHECK BUG REPORT FOR ITS STATUS ON GITHUB.{% endif %}</div>
   </div>
 
   <h2 class="fixed">Preview</h2>
@@ -57,6 +64,71 @@
     }
     document.getElementById("dismiss").addEventListener("click", () => setDismissed(true));
     document.getElementById("restore").addEventListener("click", () => setDismissed(false));
+
+    function setReportEnabled(enabled) {
+      const link = document.getElementById("report-link");
+      if (!link) return;
+      const btn = link.querySelector("button");
+      link.classList.toggle("disabled", !enabled);   // CSS blocks the click + dims it
+      if (btn) btn.disabled = !enabled;
+    }
+
+    const reportLink = document.getElementById("report-link");
+    // pointer-events:none (via .disabled) means this only fires while enabled.
+    if (reportLink) reportLink.addEventListener("click", () => {
+      fetch(`/bug/{{ error_id }}/reported`, { method: "POST" });   // opening the report reveals CHECK
+      document.getElementById("check-report").hidden = false;
+      const g = document.getElementById("github-status");
+      g.hidden = false;
+      if (!g.textContent.trim()) g.textContent = ">> SUBMIT ON GITHUB, THEN CLICK CHECK BUG REPORT.";
+      setReportEnabled(false);   // disable so the same bug can't be reported twice
+    });
+
+    function renderGithubStatus(el, d) {
+      el.textContent = "";
+      if (d && d.status === "found") {
+        const state = (d.state || "").toUpperCase();
+        const reason = d.reason ? " (" + String(d.reason).replace(/_/g, " ") + ")" : "";
+        el.textContent = ">> GITHUB ISSUE #" + d.number + ": " + state + reason + " \u2014 checked just now. ";
+        if (d.url) {
+          const a = document.createElement("a");
+          a.href = d.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = "OPEN ISSUE";
+          el.appendChild(a);
+        }
+      } else if (d && d.status === "none") {
+        el.textContent = ">> NO MATCHING GITHUB ISSUE FOUND YET. IF YOU JUST SUBMITTED IT, GIVE IT A MINUTE AND CHECK AGAIN.";
+      } else {
+        el.textContent = ">> COULDN'T CHECK: " + ((d && d.error) || "unknown error") + ".";
+      }
+    }
+
+    const checkBtn = document.getElementById("check-report");
+    if (checkBtn) checkBtn.addEventListener("click", async () => {
+      const g = document.getElementById("github-status");
+      g.hidden = false;
+      g.textContent = ">> CHECKING GITHUB...";
+      checkBtn.disabled = true;
+      let data;
+      try {
+        const res = await fetch(`/bug/{{ error_id }}/check`, { method: "POST" });
+        data = await res.json();
+      } catch (e) {
+        data = { status: "error", error: "couldn't reach the app" };
+      }
+      checkBtn.disabled = false;
+      renderGithubStatus(g, data);
+      // Re-offer Report only if the issue still isn't on GitHub after the cooldown.
+      if (data && data.reenable_report) setReportEnabled(true);
+    });
+
+    document.getElementById("remove-bug").addEventListener("click", async () => {
+      const yes = await themedConfirm(
+        "Remove this bug report? This permanently deletes its log file from this computer and can't be undone.",
+        { title: "REMOVE BUG REPORT", ok: "[ REMOVE ]" });
+      if (!yes) return;
+      await fetch(`/bug/{{ error_id }}/remove`, { method: "POST" });
+      window.location = "/errors";
+    });
 
     document.getElementById("copy-report").addEventListener("click", async () => {
       const text = {{ (title ~ "\n\n" ~ body) | tojson }};

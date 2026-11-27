@@ -5,14 +5,16 @@
 # General Public License v3.0 or later. It comes with NO WARRANTY, to the extent
 # permitted by law. See the LICENSE file or <https://www.gnu.org/licenses/>.
 
-"""Scan a folder of movies or TV shows for duplicates, without Radarr or Sonarr.
+"""Scan a folder of movies, TV shows or music for duplicates, without a manager.
 
 Three kinds of duplicate are found and merged into one group per title:
   - same name:   the same movie (title + year) or episode (show + S01E02) in
                  more than one file, in any folders
   - identical:   byte-for-byte the same file, whatever it's called
   - same folder: (movies only) more than one video in one movie folder
-Nothing is pre-ticked as KEEP: without Radarr/Sonarr there's no "real" copy,
+For music, only byte-for-byte identical files are grouped (name/folder
+heuristics are movie/TV-specific); acoustic "same song" matching is a later
+piece. Nothing is pre-ticked as KEEP: without a manager there's no "real" copy,
 so you pick. Read-only: nothing is moved.
 """
 
@@ -21,7 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 from exact import find_exact_duplicates, SAMPLE_THRESHOLD
-from mediatools import details_from_name, parse_folder_name, title_key, video_files
+from mediatools import audio_files, details_from_name, parse_folder_name, title_key, video_files
 from tvscan import EPISODE, episode_code
 
 REASON_LABELS = {"name": "same name", "identical": "identical files", "folder": "same movie folder"}
@@ -73,8 +75,10 @@ def run_folder_scan(folder, kind, progress=print, cache=None):
     """Scan `folder` (movies or tv) for duplicates. Returns a results dictionary."""
     root = Path(folder)
     progress(f"Scanning {root}")
-    videos = sorted(video_files(root))
-    progress(f"Found {len(videos)} video files (extras and samples ignored)")
+    lister = audio_files if kind == "music" else video_files
+    videos = sorted(lister(root))
+    noun = "audio" if kind == "music" else "video"
+    progress(f"Found {len(videos)} {noun} files (extras and samples ignored)")
 
     # Units: each file on its own, except multi-part movies, which form one unit.
     units, unit_of, stacks = [], {}, {}
@@ -177,7 +181,7 @@ def run_folder_scan(folder, kind, progress=print, cache=None):
     progress(f"{len(groups)} groups of possible duplicates")
     progress("Folder scan complete")
 
-    count_key = "movies" if kind == "movies" else "shows"
+    count_key = {"movies": "movies", "tv": "shows", "music": "tracks"}[kind]
     return {
         "mode": "folder",
         "folder": str(root),

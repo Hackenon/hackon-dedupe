@@ -102,9 +102,11 @@ risk, and is verified by the manual smoke test on the target machine:
 - Tests live in `tests/`, one file per area (`test_exact.py`, `test_near.py`,
   `test_providers.py`, `test_settings.py`, `test_parsers.py`, `test_deleted.py`,
   `test_cache.py`, `test_perf.py`, `test_helpdocs.py`, `test_safejson.py`,
-  `test_plex.py`, `test_mover.py`, `test_mediamover.py`).
+  `test_plex.py`, `test_mover.py`, `test_mediamover.py`, `test_whisparr.py`,
+  `test_lidarr.py`, `test_mylar.py`, `test_issuecheck.py`, `test_theming.py`).
 - Run them all: `python -m unittest discover tests`
-- **Status:** suite green -- 102 tests across exact, near, providers, settings,
+- **Status:** suite green -- 184 tests across exact, near, providers, settings, whisparr, lidarr, mylar3 (comics),
+  theming (colour lock), errorlog, issuecheck,
   parsers (jellyfin/arr/netscan/plex), deleted, cache, perf, helpdocs, safejson,
   mover, mediamover, dirbrowse.
 - Run one area: `python -m unittest tests.test_exact`

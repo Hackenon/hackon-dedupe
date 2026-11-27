@@ -6,7 +6,7 @@
 # permitted by law. See the LICENSE file or <https://www.gnu.org/licenses/>.
 
 """Discovery: find the media apps HackOn knows about on this computer's own
-network -- Radarr, Sonarr, Plex and Jellyfin (supported today), and Emby,
+network -- Radarr, Sonarr, Whisparr, Lidarr, Mylar3, Plex and Jellyfin (supported today), and Emby,
 Medusa and SickGear (detected and reported as "not yet supported").
 
 A deliberate, button-only sweep of the local /24 (e.g. 192.168.20.1-254) on
@@ -44,6 +44,9 @@ MAX_WORKERS = 64
 TARGETS = [
     {"service": "radarr", "name": "Radarr", "port": 7878, "kind": "arr", "status": "available"},
     {"service": "sonarr", "name": "Sonarr", "port": 8989, "kind": "arr", "status": "available"},
+    {"service": "whisparr", "name": "Whisparr", "port": 6969, "kind": "arr", "status": "available"},
+    {"service": "lidarr", "name": "Lidarr", "port": 8686, "kind": "lidarr", "status": "available"},
+    {"service": "mylar3", "name": "Mylar3", "port": 8090, "kind": "mylar", "status": "available"},
     {"service": "plex", "name": "Plex", "port": 32400, "kind": "plex", "status": "available"},
     # Known but not yet supported -- detected so the user sees them on the roadmap.
     {"service": "jellyfin_emby", "name": "Jellyfin/Emby", "port": 8096, "kind": "emby_api", "status": "planned"},
@@ -90,6 +93,37 @@ def _confirm_arr(url, name):
         return error.code in (401, 403), None
     except (urllib.error.URLError, OSError):
         return False, None
+
+
+def _confirm_lidarr(url, name):
+    """Like _confirm_arr, but Lidarr answers on /api/v1. arrkey reads the key the
+    same way (initialize.json is version-independent)."""
+    try:
+        key = arrkey.read_key(url, name)
+    except arr.ArrError:
+        key = None
+    if key:
+        return True, key
+    try:
+        request = urllib.request.Request(f"{url}/api/v1/system/status")
+        urllib.request.urlopen(request, timeout=HTTP_TIMEOUT)
+        return True, None
+    except urllib.error.HTTPError as error:
+        return error.code in (401, 403), None
+    except (urllib.error.URLError, OSError):
+        return False, None
+
+
+def _confirm_mylar(url):
+    """Best-effort: Mylar3's API needs a key, so identify it from its web page
+    instead (its HTML mentions Mylar). Returns True/False."""
+    try:
+        request = urllib.request.Request(f"{url}/", headers={"Accept": "text/html"})
+        with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as response:
+            body = response.read(8192).decode("utf-8", "replace").lower()
+    except (urllib.error.URLError, OSError, TimeoutError):
+        return False
+    return "mylar" in body
 
 
 def _confirm_plex(url):
@@ -167,6 +201,20 @@ def _check(host, target):
         machine = f"{target['service']}:{key}" if key else f"{target['service']}@{url}"
         return {"service": target["service"], "name": target["name"], "machine": machine,
                 "url": url, "api_key": key or "", "has_key": bool(key), "ms": round(latency),
+                "supported": True, "status": "available"}
+    if kind == "lidarr":
+        found, key = _confirm_lidarr(url, target["name"])
+        if not found:
+            return None
+        machine = f"{target['service']}:{key}" if key else f"{target['service']}@{url}"
+        return {"service": target["service"], "name": target["name"], "machine": machine,
+                "url": url, "api_key": key or "", "has_key": bool(key), "ms": round(latency),
+                "supported": True, "status": "available"}
+    if kind == "mylar":
+        if not _confirm_mylar(url):
+            return None
+        return {"service": target["service"], "name": target["name"], "machine": f"mylar@{url}",
+                "url": url, "api_key": "", "has_key": False, "ms": round(latency),
                 "supported": True, "status": "available"}
     if kind == "plex":
         plex_machine = _confirm_plex(url)

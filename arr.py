@@ -5,10 +5,12 @@
 # General Public License v3.0 or later. It comes with NO WARRANTY, to the extent
 # permitted by law. See the LICENSE file or <https://www.gnu.org/licenses/>.
 
-"""Talk to Radarr and Sonarr through their APIs (version 3).
+"""Talk to Radarr, Sonarr and Whisparr through their APIs (version 3).
 
-Radarr (movies) and Sonarr (TV) are built the same way, so one set of
-functions works for both. Uses only Python's built-in urllib, so there's
+Radarr (movies), Sonarr (TV) and Whisparr (adult) are built the same way,
+so one set of functions works for all three. Whisparr ships in two editions
+that share this API: V3 "Eros" is Radarr-shaped (movies/scenes) and V2 is
+Sonarr-shaped (series/episodes); `edition()` tells them apart. Uses only Python's built-in urllib, so there's
 nothing extra to install. Every request sends the API key in the X-Api-Key
 header.
 """
@@ -80,30 +82,52 @@ def root_folders(url, api_key, app="Radarr"):
     return [folder["path"] for folder in call(url, api_key, "rootfolder", app)]
 
 
-def movies(url, api_key):
-    """Return every movie Radarr knows about.
+def movies(url, api_key, app="Radarr"):
+    """Return every movie the app knows about (Radarr, or Whisparr V3).
 
-    Each movie includes its folder (`path`) and, if Radarr has one, the file
+    Each movie includes its folder (`path`) and, if the app has one, the file
     it tracks (`movieFile`) with quality and media details.
     """
-    return call(url, api_key, "movie", "Radarr")
+    return call(url, api_key, "movie", app)
 
 
-def series(url, api_key):
-    """Return every TV show Sonarr knows about, each with its folder (`path`)."""
-    return call(url, api_key, "series", "Sonarr")
+def series(url, api_key, app="Sonarr"):
+    """Return every show the app knows about (Sonarr, or Whisparr V2), each
+    with its folder (`path`)."""
+    return call(url, api_key, "series", app)
 
 
-def episode_files(url, api_key, series_id):
-    """Return the episode files Sonarr tracks for one show, with quality details."""
-    return call(url, api_key, f"episodefile?seriesId={int(series_id)}", "Sonarr")
+def episode_files(url, api_key, series_id, app="Sonarr"):
+    """Return the episode files the app tracks for one show, with quality details."""
+    return call(url, api_key, f"episodefile?seriesId={int(series_id)}", app)
 
 
-# The command each app uses to re-read its library folders from disk.
+def edition(version):
+    """Map a Whisparr `system/status` version to its data model.
+
+    Returns "v3" (Radarr-shaped: movies/scenes), "v2" (Sonarr-shaped:
+    series/episodes), or None when the version string isn't recognisable.
+    Whisparr V2 and V3 are separate apps that both answer on /api/v3, so the
+    only reliable tell is the major version the server reports.
+    """
+    head = str(version or "").strip().lstrip("vV").split(".", 1)[0]
+    if head == "3":
+        return "v3"
+    if head == "2":
+        return "v2"
+    return None
+
+
+# The command each app uses to re-read its library folders from disk. Whisparr
+# borrows Radarr's or Sonarr's command depending on its edition (see rescan()).
 RESCAN_COMMANDS = {"Radarr": "RescanMovie", "Sonarr": "RescanSeries"}
 
 
-def rescan(url, api_key, app):
-    """Ask Radarr or Sonarr to rescan all its folders. Returns the queued job's id."""
-    job = call(url, api_key, "command", app, body={"name": RESCAN_COMMANDS[app]})
+def rescan(url, api_key, app, command=None):
+    """Ask the app to rescan all its folders. Returns the queued job's id.
+
+    `command` overrides the lookup (Whisparr passes RescanMovie/RescanSeries
+    to match its detected edition)."""
+    command = command or RESCAN_COMMANDS[app]
+    job = call(url, api_key, "command", app, body={"name": command})
     return job.get("id") if isinstance(job, dict) else None
