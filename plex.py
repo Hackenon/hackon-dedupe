@@ -24,7 +24,7 @@ PRODUCT = "HackOn Photo & Video DeDupe"
 TIMEOUT_SECONDS = 10
 
 # The Plex library types this app works with, and what to call them.
-LIBRARY_TYPES = {"photo": "Photos", "movie": "Movies", "show": "TV"}
+LIBRARY_TYPES = {"photo": "Photos", "movie": "Movies", "show": "TV", "artist": "Music"}
 
 
 class PlexError(Exception):

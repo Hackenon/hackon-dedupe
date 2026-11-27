@@ -55,14 +55,17 @@ def episode_code(name):
     return code
 
 
-def run_tv_scan(settings, progress=print):
-    """Compare Sonarr's shows with what's in their folders. Returns a dictionary."""
-    config = libmanager.config(settings, "tv")
+def run_tv_scan(settings, progress=print, role="tv", app="Sonarr"):
+    """Compare the manager's shows with what's in their folders. Returns a dictionary.
+
+    `role`/`app` let the same engine serve Whisparr V2 (role="adult",
+    app="Whisparr"); the defaults keep the TV tab unchanged."""
+    config = libmanager.config(settings, role)
     path_map = config["path_map"]
 
-    progress("Asking Sonarr for its shows")
-    shows = libmanager.series(settings)
-    progress(f"Sonarr knows {len(shows)} shows")
+    progress(f"Asking {app} for its shows")
+    shows = libmanager.series(settings, role)
+    progress(f"{app} knows {len(shows)} shows")
 
     groups, missing_folders, unmapped = [], [], []
     show_folders = set()
@@ -93,7 +96,7 @@ def run_tv_scan(settings, progress=print):
 
         # Which of these files does Sonarr track? (One question per show.)
         tracked = {}
-        for record in libmanager.episode_files(settings, show["id"]):
+        for record in libmanager.episode_files(settings, show["id"], role):
             local = translate(record.get("path", ""), path_map)
             if local is not None:
                 tracked[folder_key(local)] = record
@@ -112,7 +115,7 @@ def run_tv_scan(settings, progress=print):
             if all(folder_key(f) in tracked for f in episode_files):
                 continue
             entries = [
-                file_entry(f, folder, tracked=True, app_file=tracked[folder_key(f)], app_name="Sonarr")
+                file_entry(f, folder, tracked=True, app_file=tracked[folder_key(f)], app_name=app)
                 for f in episode_files if folder_key(f) in tracked
             ]
             entries += [file_entry(f, folder) for f in sorted(episode_files) if folder_key(f) not in tracked]

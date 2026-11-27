@@ -22,6 +22,7 @@ import os
 import platform
 import re
 import sys
+import time
 import traceback
 import urllib.parse
 import uuid
@@ -173,6 +174,64 @@ def mark_unreviewed(error_id):
     path = log_path(error_id)
     if path:
         path.with_suffix(".reviewed").unlink(missing_ok=True)
+
+
+def delete_error(error_id):
+    """Permanently remove an error log and its markers from this computer.
+    Returns True if a log was there to delete. Can't be undone."""
+    path = log_path(error_id)
+    if not path:
+        return False
+    path.with_suffix(".reviewed").unlink(missing_ok=True)
+    path.with_suffix(".reported").unlink(missing_ok=True)
+    path.unlink(missing_ok=True)
+    return True
+
+
+def mark_reported(error_id):
+    """Record that the user opened the GitHub report for this error. This is
+    what reveals the 'Check bug report' button -- a sidecar marker, like
+    .reviewed. (Opening the report isn't proof it was submitted; it just means
+    there may now be an issue to check for.)"""
+    path = log_path(error_id)
+    if path:
+        path.with_suffix(".reported").touch()
+
+
+def is_reported(error_id):
+    """True once the user has opened the GitHub report for this error."""
+    path = log_path(error_id)
+    return bool(path and path.with_suffix(".reported").exists())
+
+
+# How long after reporting before the Report button may be offered again (only
+# if the issue still isn't on GitHub by then -- see may_report_again).
+REPORT_COOLDOWN_SECONDS = 300  # 5 minutes
+
+
+def reported_age_seconds(error_id):
+    """Seconds since the user opened the GitHub report for this error, or None if
+    it was never reported. (The .reported marker's mtime is the report time.)"""
+    path = log_path(error_id)
+    if not path:
+        return None
+    marker = path.with_suffix(".reported")
+    if not marker.exists():
+        return None
+    return max(0.0, time.time() - marker.stat().st_mtime)
+
+
+def may_report_again(error_id, issue_status):
+    """Whether the Report button should be re-enabled after a status check.
+
+    True only when the issue still isn't on GitHub (`issue_status` == "none")
+    AND it's been more than REPORT_COOLDOWN_SECONDS since it was reported -- a
+    sign it probably wasn't actually submitted. Otherwise it stays disabled so
+    the same bug can't be reported twice."""
+    if issue_status != "none":
+        return False
+    age = reported_age_seconds(error_id)
+    return age is not None and age > REPORT_COOLDOWN_SECONDS
 
 
 def unreviewed_errors():

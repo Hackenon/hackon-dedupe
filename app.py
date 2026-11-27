@@ -48,7 +48,11 @@ import helpdocs
 import plex
 import plexbackdoor  # backdoor
 import providers
+import theming
+import issuecheck
 import libmanager
+import lidarr
+import mylar
 import mediaserver
 import jellyfin
 import exact
@@ -60,6 +64,9 @@ from mover import files_to_move, load_moves, move_extras, undo_last
 import mediamover
 from moviescan import load_movie_results, run_movie_scan, save_movie_results
 from tvscan import load_tv_results, run_tv_scan, save_tv_results
+from whisparrscan import load_whisparr_results, run_whisparr_scan, save_whisparr_results
+from musicscan import load_music_results, run_music_scan, save_music_results
+from comicscan import load_comic_results, run_comic_scan, save_comic_results
 from folderscan import run_folder_scan
 from mediadetails import add_details, count_needing_details, ffprobe_path
 from cache import FingerprintCache
@@ -199,6 +206,16 @@ def stray_registry_path(results, index):
     return Path(strays[index]["path"])
 
 
+def role_connected(settings, role):
+    """A gated tab (ADULT/MUSIC) shows only once its role is connected: a provider
+    chosen for the role with an address and API key saved -- whether found by
+    PROBE or entered by hand. Hidden by default, so a fresh install never shows
+    it, and the matching page redirects to Setup until it's connected."""
+    ptype = settings.get("roles", {}).get(role, "")
+    cfg = settings.get(ptype) if ptype else None
+    return bool(ptype and isinstance(cfg, dict) and cfg.get("url") and cfg.get("api_key"))
+
+
 @app.context_processor
 def menu_state():
     """Values every page needs: whether Plex is signed in (for the Plex
@@ -211,6 +228,10 @@ def menu_state():
         "file_notices": take_notices(),
         "unreviewed_errors": errorlog.unreviewed_errors(),
         "has_errors": errorlog.has_errors(),
+        "show_adult_tab": role_connected(settings, "adult"),
+        "show_music_tab": role_connected(settings, "music"),
+        "show_comics_tab": role_connected(settings, "comics"),
+        "theme_lock": theming.resolve_lock(settings.get("theme_lock", {})),
     }
 
 
@@ -438,6 +459,19 @@ def connection_details(service, form):
     return url, api_key
 
 
+def _probe_provider(service, url, api_key):
+    """(status info, root folders) for a provider, dispatching by its API dialect
+    so TEST CONNECTION / GRAB KEY work for Lidarr (/api/v1) and Mylar3 (?cmd=),
+    not just the Servarr /api/v3 apps."""
+    kind = providers.PROVIDERS.get(service, {}).get("kind")
+    name = providers.PROVIDERS.get(service, {}).get("name", service)
+    if kind == "lidarr":
+        return lidarr.status(url, api_key), lidarr.root_folders(url, api_key)
+    if kind == "mylar":
+        return mylar.status(url, api_key), []          # Mylar3 has no rootfolder list; map by hand
+    return arr.status(url, api_key, name), arr.root_folders(url, api_key, name)
+
+
 @app.post("/setup/probe-network")  # netscan
 def setup_probe_network():
     """Scan this computer's own /24 for Radarr, Sonarr and Plex."""
@@ -464,9 +498,9 @@ def setup_probe_key(service):
         return {"error": str(error)}, 400
     if not key:
         return {"found": False}, 200
-    # Confirm the key actually works before handing it back.
+    # Confirm the key actually works before handing it back (dialect-aware).
     try:
-        info = arr.status(url, key, app_name)
+        info, _ = _probe_provider(service, url, key)
     except arr.ArrError:
         return {"found": False}, 200
     return {"found": True, "api_key": key, "version": info.get("version", "?")}
@@ -477,8 +511,7 @@ def setup_test(service):
     app_name = service_or_404(service)
     url, api_key = connection_details(service, request.json or {})
     try:
-        info = arr.status(url, api_key, app_name)
-        folders = arr.root_folders(url, api_key, app_name)
+        info, folders = _probe_provider(service, url, api_key)
     except arr.ArrError as error:
         return {"error": str(error)}, 400
     # If the app runs on the same computer as Radarr/Sonarr (or they use a
@@ -577,6 +610,24 @@ def setup_save():
     settings["setup_done"] = True
     save_settings(settings)
     return {"ok": True, "key_hints": key_hints}
+
+
+@app.post("/setup/theme")
+def setup_theme():
+    """Save the lock-to-one-colour setting. The page applies the colour live
+    first; this only persists the choice (or clears it)."""
+    body = request.json or {}
+    enabled = bool(body.get("enabled"))
+    mode = body.get("mode", "green")
+    if mode not in theming.MODES:
+        mode = "green"
+    custom = theming.clean_hex(body.get("custom", "")) if mode == "custom" else ""
+    if mode == "custom" and not custom:
+        return {"ok": False, "error": "That isn\u0027t a valid hex colour."}, 400
+    settings = load_settings()
+    settings["theme_lock"] = {"enabled": enabled, "mode": mode, "custom": custom}
+    save_settings(settings)
+    return {"ok": True, "theme": theming.resolve_lock(settings["theme_lock"])}
 
 
 # ---- Get ffprobe for the user (no winget/Homebrew; downloads an LGPL build) ----
@@ -869,21 +920,36 @@ MEDIA_PAGES = {
         "service": "radarr", "role": "movies", "library_type": "Movies", "app": "Radarr", "heading": "MOVIES", "things": "movie",
         "one_thing": "movie", "group_label": "movies", "count_key": "movies",
         "scan_url": "/movies/scan", "load": load_movie_results, "save": save_movie_results,
-        "about": "Radarr (free, radarr.video) manages a movie collection: it downloads, renames and "
-                 "sorts movies, and knows exactly which file belongs to each movie. Connected here, this "
-                 "app can tell the real copy from leftovers with certainty, find stray and empty folders "
-                 "Radarr doesn't know about, and ask Radarr to rescan after a clean-up.",
         "scan": lambda settings, progress: save_movie_results(with_details(run_movie_scan(settings, progress), progress)),
     },
     "tv": {
         "service": "sonarr", "role": "tv", "library_type": "TV", "app": "Sonarr", "heading": "TV SHOWS", "things": "TV show",
         "one_thing": "episode", "group_label": "episodes", "count_key": "shows",
         "scan_url": "/tv/scan", "load": load_tv_results, "save": save_tv_results,
-        "about": "Sonarr (free, sonarr.tv) manages TV shows: it downloads, renames and sorts episodes, "
-                 "and knows exactly which file belongs to each episode. Connected here, this app can tell "
-                 "the real copy from leftovers with certainty, find stray and empty folders Sonarr doesn't "
-                 "know about, and ask Sonarr to rescan after a clean-up.",
         "scan": lambda settings, progress: save_tv_results(with_details(run_tv_scan(settings, progress), progress)),
+    },
+    "whisparr": {
+        "service": "whisparr", "role": "adult", "library_type": "Adult", "app": "Whisparr",
+        "heading": "ADULT", "things": "scene", "one_thing": "scene",
+        "group_label": "scenes", "count_key": "scenes",
+        "scan_url": "/whisparr/scan", "load": load_whisparr_results, "save": save_whisparr_results,
+        "scan": lambda settings, progress: save_whisparr_results(with_details(run_whisparr_scan(settings, progress), progress)),
+    },
+    "music": {
+        "service": "lidarr", "role": "music", "library_type": "Music", "app": "Lidarr",
+        "heading": "MUSIC", "things": "track", "one_thing": "track",
+        "group_label": "tracks", "count_key": "tracks",
+        "col_res": "BITRATE", "col_codec": "FORMAT", "file_label": "AUDIO FILES",
+        "scan_url": "/music/scan", "load": load_music_results, "save": save_music_results,
+        "scan": lambda settings, progress: save_music_results(with_details(run_music_scan(settings, progress), progress)),
+    },
+    "comics": {
+        "service": "mylar3", "role": "comics", "library_type": "Comics", "app": "Mylar3",
+        "heading": "COMICS", "things": "comic", "one_thing": "comic",
+        "group_label": "comics", "count_key": "comics",
+        "file_label": "COMIC FILES", "simple_media": True,   # no playback, no ffprobe detail columns
+        "scan_url": "/comics/scan", "load": load_comic_results, "save": save_comic_results,
+        "scan": lambda settings, progress: save_comic_results(run_comic_scan(settings, progress)),
     },
 }
 
@@ -941,6 +1007,14 @@ def media_page(kind):
     page = MEDIA_PAGES[kind]
     settings = load_settings()
     configured = libmanager.configured(settings, page["role"])
+    # Context-aware manager name: the provider actually chosen for this role, or
+    # the page's default when none is selected yet. manager_selected gates the
+    # "<app> CROSS-CHECK" wording so an unconfigured tab reads as just its content.
+    selected = libmanager.provider_type(settings, page["role"])
+    active_app = providers.PROVIDERS[selected]["name"] if selected else page["app"]
+    # The blurb follows the chosen provider too (or the role's default when none).
+    about_key = selected or (providers.available_for(page["role"]) or [""])[0]
+    about = providers.PROVIDERS.get(about_key, {}).get("about", "")
     results = page["load"]()
     _, plan = media_move_plan(kind, results, settings) if results else (results, [])
     verify_estimates = {}
@@ -950,8 +1024,9 @@ def media_page(kind):
                 total_bytes = sum(file.get("size", 0) for file in group["files"])
                 verify_estimates[group["id"]] = perf.estimate_label(total_bytes)
     return render_template("media.html", page=page, kind=kind, results=results, configured=configured,
+                           active_app=active_app, manager_selected=bool(selected), about=about,
                            verify_estimates=verify_estimates,
-                           needs_details=count_needing_details(results), has_ffprobe=bool(ffprobe_path()),
+                           needs_details=(0 if page.get("simple_media") else count_needing_details(results)), has_ffprobe=bool(ffprobe_path()),
                            to_move=len(plan), tracked_to_move=mediamover.tracked_in(plan),
                            can_undo=bool(mediamover.load_moves(kind)),
                            move_default=(libmanager.config(settings, page["role"]) or {}).get("move_to", ""),
@@ -1254,6 +1329,42 @@ def start_tv_scan():
     return start_media_scan("tv")
 
 
+@app.route("/whisparr")
+def whisparr_page():
+    if not role_connected(load_settings(), "adult"):
+        return redirect("/setup")
+    return media_page("whisparr")
+
+
+@app.post("/whisparr/scan")
+def start_whisparr_scan():
+    return start_media_scan("whisparr")
+
+
+@app.route("/music")
+def music_page():
+    if not role_connected(load_settings(), "music"):
+        return redirect("/setup")
+    return media_page("music")
+
+
+@app.post("/music/scan")
+def start_music_scan():
+    return start_media_scan("music")
+
+
+@app.route("/comics")
+def comics_page():
+    if not role_connected(load_settings(), "comics"):
+        return redirect("/setup")
+    return media_page("comics")
+
+
+@app.post("/comics/scan")
+def start_comic_scan():
+    return start_media_scan("comics")
+
+
 # ------------------------------------------------- acting on movie/TV results
 
 def media_roots(results, settings, service):
@@ -1420,8 +1531,8 @@ def media_rescans(kind, settings):
             notes.append(note)
     except (arr.ArrError, libmanager.NotSupported) as error:
         notes.append(f"COULDN'T ASK {libmanager.display_name(settings, role).upper()} TO RESCAN: {error}")
-    library = "Movies" if kind == "movies" else "TV"
-    if mediaserver.rescan_after_move(settings):
+    library = page["library_type"]
+    if role not in ("adult", "comics") and mediaserver.rescan_after_move(settings):
         try:
             note = media_server_rescan(settings, library)
             if note:
@@ -1632,6 +1743,31 @@ def restore_bug(error_id):
     return {"ok": True}
 
 
+@app.post("/bug/<error_id>/remove")
+def remove_bug(error_id):
+    """Permanently delete this bug report's log file from this computer."""
+    errorlog.delete_error(error_id)
+    return {"ok": True}
+
+
+@app.post("/bug/<error_id>/reported")
+def mark_bug_reported(error_id):
+    """Record that the user opened the GitHub report (reveals CHECK BUG REPORT)."""
+    errorlog.mark_reported(error_id)
+    return {"ok": True}
+
+
+@app.post("/bug/<error_id>/check")
+def check_bug(error_id):
+    """Look up this bug's GitHub issue status by its error id (public repo, no token).
+
+    Also says whether the Report button may be offered again: only when the issue
+    still isn't on GitHub and the 5-minute cooldown has passed."""
+    result = issuecheck.check_issue_status(report_repo(), error_id)
+    result["reenable_report"] = errorlog.may_report_again(error_id, result.get("status"))
+    return result
+
+
 @app.post("/bugs/dismiss-all")
 def dismiss_all_bugs():
     for error_id in errorlog.unreviewed_errors():
@@ -1655,6 +1791,7 @@ def bug_page(error_id):
     others = [other for other in waiting if other != error_id]
     return render_template(
         "bug.html", error_id=error_id, title=title, body=body, repo=repo,
+        reported=errorlog.is_reported(error_id),
         dismissed=error_id not in waiting, next_error=others[0] if others else None,
         others=len(others),
         issue_url=errorlog.github_issue_url(repo, title, body) if repo else None,

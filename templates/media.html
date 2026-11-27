@@ -1,14 +1,17 @@
 {% extends "layout.html" %}
 
+{# Whisparr runs in its own hot-pink phosphor; Movies/TV stay green. #}
+{% block body_class %}{{ 'pink' if kind == 'whisparr' else ('indigo' if kind == 'music' else ('yellow' if kind == 'comics' else '')) }}{% endblock %}
+
 {% block subtitle %}
-  <p>{{ page.heading }} :: {{ page.app | upper }} CROSS-CHECK <span class="cursor"></span></p>
+  <p>{{ page.heading }}{% if manager_selected %} :: {{ active_app | upper }} CROSS-CHECK{% endif %} <span class="cursor"></span></p>
 {% endblock %}
 
 {% block main %}
   {% set folder_mode = results and results.mode == "folder" %}
   <div class="actions">
     {% if configured %}
-      <button id="scan-media">&#9654; SCAN WITH {{ page.app | upper }}</button>
+      <button id="scan-media">&#9654; SCAN WITH {{ active_app | upper }}</button>
     {% endif %}
     {% set empties = (results.strays if results else []) | selectattr("kind", "equalto", "empty folder") | list %}
     {% if needs_details %}
@@ -44,7 +47,7 @@
       </span>
     </div>
     {% endif %}
-    <p class="meta">// SCAN ANY FOLDER OF {{ page.things | upper }}S, NO {{ page.app | upper }} NEEDED. FINDS THE SAME
+    <p class="meta">// SCAN ANY FOLDER OF {{ page.things | upper }}S, NO {{ active_app | upper }} NEEDED. FINDS THE SAME
        {{ page.one_thing | upper }} IN SEVERAL FILES, IDENTICAL FILES{{ ", AND SEVERAL VIDEOS IN ONE MOVIE FOLDER" if page.one_thing == "movie" }}.
        YOU CHOOSE WHAT TO KEEP.</p>
     <span id="folder-message" class="error"></span>
@@ -52,9 +55,9 @@
 
   {% if not configured %}
     <div class="panel">
-      <p>&gt;&gt; TIP: CONNECT {{ page.app | upper }} FOR SMARTER RESULTS</p>
-      <p class="meta">{{ page.about }}</p>
-      <p><a href="/setup">&gt; SET UP {{ page.app | upper }} IN SETUP</a></p>
+      <p>&gt;&gt; TIP: CONNECT {{ active_app | upper }} FOR SMARTER RESULTS</p>
+      <p class="meta">{{ about }}</p>
+      <p><a href="/setup">&gt; SET UP {{ active_app | upper }} IN SETUP</a></p>
     </div>
   {% endif %}
 
@@ -74,10 +77,10 @@
         <button class="secondary" id="move-location">MOVE TICKED TO LOCATION...</button>
         <button id="undo-move" {{ "disabled" if not can_undo }}>&#9664; UNDO LAST MOVE</button>
         <span class="warn" id="tracked-warn" {{ "hidden" if not tracked_to_move }}>
-          !! {{ tracked_to_move }} TICKED FILE(S) ARE STILL TRACKED BY {{ page.app | upper }}. MOVING THEM MAY MAKE {{ page.app | upper }} RE-DOWNLOAD THEM.</span>
+          !! {{ tracked_to_move }} TICKED FILE(S) ARE STILL TRACKED BY {{ active_app | upper }}. MOVING THEM MAY MAKE {{ active_app | upper }} RE-DOWNLOAD THEM.</span>
         <span id="move-result" class="meta"></span>
         <p class="meta">// DEFAULT MOVES GO TO {% if move_default %}{{ move_default }}{% else %}a _review folder inside each root folder, and _review/* is added to .plexignore{% endif %} (nothing is deleted{% if not move_default %}; set a default in SETUP &gt; OPTIONS{% endif %}).
-           "TO LOCATION" browses to a folder to relocate strays (e.g. fix the library). {{ page.app | upper }}{{ " AND PLEX" if page.app }} RESCAN AFTER. UNDO PUTS THE LAST BATCH BACK.</p>
+           "TO LOCATION" browses to a folder to relocate strays (e.g. fix the library). {{ active_app | upper }}{{ " AND PLEX" if active_app }} RESCAN AFTER. UNDO PUTS THE LAST BATCH BACK.</p>
       </div>
 
       <h2 class="fixed">Summary <small>scanned {{ results.scanned_at.replace("T", " ") }}</small></h2>
@@ -85,9 +88,9 @@
         <table class="stats">
           {% if folder_mode %}
             <tr><td>FOLDER</td><td class="filename">{{ results.folder }}</td></tr>
-            <tr><td>VIDEO FILES</td><td>{{ c[page.count_key] }}</td></tr>
+            <tr><td>{{ page.file_label or "VIDEO FILES" }}</td><td>{{ c[page.count_key] }}</td></tr>
           {% else %}
-            <tr><td>{{ page.heading }} IN {{ page.app | upper }}</td><td>{{ c[page.count_key] }}</td></tr>
+            <tr><td>{{ page.heading }} IN {{ active_app | upper }}</td><td>{{ c[page.count_key] }}</td></tr>
           {% endif %}
           {% if folder_mode %}
             <tr><td>POSSIBLE DUPLICATES</td><td>{{ c.with_extra_files }} groups / {{ c.extra_files }} extra files / up to {{ c.extra_bytes | size }} to save</td></tr>
@@ -95,7 +98,7 @@
             <tr><td>WITH EXTRA VIDEO FILES</td><td>{{ c.with_extra_files }} {{ page.group_label }} / {{ c.extra_files }} files / {{ c.extra_bytes | size }}</td></tr>
             <tr><td>STRAY FOLDERS / FILES</td><td>{{ c.strays }}</td></tr>
           {% endif %}
-          {% if c.missing_folders %}<tr><td>PATH NOT FOUND</td><td class="warn">{{ c.missing_folders }} ({{ page.app }} has files, but the configured path didn't resolve &mdash; check Settings)</td></tr>{% endif %}
+          {% if c.missing_folders %}<tr><td>PATH NOT FOUND</td><td class="warn">{{ c.missing_folders }} ({{ active_app }} has files, but the configured path didn't resolve &mdash; check Settings)</td></tr>{% endif %}
           {% if c.unmapped %}<tr><td>NOT CHECKED</td><td class="warn">{{ c.unmapped }} ({{ "listed below" if results.unmapped else "scan again to see which" }})</td></tr>{% endif %}
         </table>
       </div>
@@ -103,11 +106,11 @@
       {% if results.unmapped %}
         <h2>Not checked <small>{{ results.unmapped | length }}</small></h2>
         <div class="group">
-          <p class="meta">// {{ page.app | upper }} SAYS THESE LIVE IN A FOLDER THIS APP CAN'T TRANSLATE TO A PATH ON THIS COMPUTER.
-             FIX: MAP THAT ROOT FOLDER IN SETUP, OR IN {{ page.app | upper }} EDIT THE {{ page.one_thing | upper }}'S PATH
+          <p class="meta">// {{ active_app | upper }} SAYS THESE LIVE IN A FOLDER THIS APP CAN'T TRANSLATE TO A PATH ON THIS COMPUTER.
+             FIX: MAP THAT ROOT FOLDER IN SETUP, OR IN {{ active_app | upper }} EDIT THE {{ page.one_thing | upper }}'S PATH
              SO IT'S INSIDE ONE OF ITS ROOT FOLDERS. THEN SCAN AGAIN.</p>
           <table class="movie-files">
-            <tr><th>{{ page.one_thing | upper if page.one_thing == "movie" else "SHOW" }}</th><th>PATH IN {{ page.app | upper }}</th><th>LIKELY REASON</th></tr>
+            <tr><th>{{ page.one_thing | upper if page.one_thing == "movie" else "SHOW" }}</th><th>PATH IN {{ active_app | upper }}</th><th>LIKELY REASON</th></tr>
             {% for item in results.unmapped %}
               <tr>
                 <td>{{ item.title }}{% if item.year %} ({{ item.year }}){% endif %}</td>
@@ -122,7 +125,7 @@
       <h2>{{ "Possible duplicates" if folder_mode else "Extra copies" }} <small>{{ results.groups | length }} {{ "groups" if folder_mode else page.group_label }}</small></h2>
       {% for group in results.groups %}
         <div class="group">
-          <h3>{{ group.title }}{% if group.year %} ({{ group.year }}){% endif %}{% if group.episode %} :: {{ "EPISODE UNKNOWN" if group.episode == "?" else group.episode }}{% endif %} :: {{ group.files | length }} files</h3>
+          <h3>{{ group.title }}{% if group.year %} ({{ group.year }}){% endif %}{% if group.episode %} :: {{ "EPISODE UNKNOWN" if group.episode == "?" else group.episode }}{% endif %}{% if group.album %} :: {{ group.album }}{% endif %} :: {{ group.files | length }} files</h3>
           {% if group.reasons %}
             <p class="meta">// GROUPED BECAUSE: {{ group.reasons | join(", ") | upper }}</p>
           {% endif %}
@@ -137,14 +140,15 @@
             {% endif %}
           {% endif %}
           {% if not group.has_tracked and not folder_mode %}
-            <p class="warn">!! {{ page.app | upper }} HAS NO FILE FOR THIS {{ page.one_thing | upper }}. NONE OF THESE ARE TRACKED.</p>
+            <p class="warn">!! {{ active_app | upper }} HAS NO FILE FOR THIS {{ page.one_thing | upper }}. NONE OF THESE ARE TRACKED.</p>
           {% endif %}
           {% set kept = group.files | selectattr("keep") | rejectattr("moved_to") | list | length %}
           <p class="warn group-empty" data-group="{{ group.id }}" {{ "hidden" if kept }}>!! NOTHING KEPT. THIS {{ page.one_thing | upper }} WILL BE SKIPPED (NEVER MOVES EVERY COPY).</p>
           <table class="movie-files">
-            <tr><th></th><th></th><th>FILE</th><th>SIZE</th><th>RES</th><th>CODEC</th><th>SOURCE</th><th>LENGTH</th></tr>
+            <tr>{% if not page.simple_media %}<th></th>{% endif %}<th></th><th>FILE</th><th>SIZE</th>{% if not page.simple_media %}<th>{{ page.col_res or "RES" }}</th><th>{{ page.col_codec or "CODEC" }}</th><th>SOURCE</th><th>LENGTH</th>{% endif %}</tr>
             {% for file in group.files %}
               <tr class="{{ 'tracked' if file.tracked }} {{ 'moved' if file.moved_to }}" data-group="{{ group.id }}" data-index="{{ loop.index0 }}">
+{% if not page.simple_media %}
                 <td class="playcell">
                   {% set pkey = group.id ~ ":" ~ loop.index0 %}
                   {% if pkey in unplayable %}
@@ -157,6 +161,7 @@
                     </button>
                   {% endif %}
                 </td>
+                {% endif %}
                 <td>
                   {% if file.moved_to %}<span class="tag">MOVED</span>
                   {% else %}
@@ -164,12 +169,14 @@
                       {{ "[X] KEEP" if file.keep else "[ ] MOVE" }}</button>
                   {% endif %}
                 </td>
-                <td class="filename">{{ file.name }}{% if file.tracked %}<br><span class="meta">// TRACKED BY {{ page.app | upper }}</span>{% endif %}</td>
+                <td class="filename">{{ file.name }}{% if file.tracked %}<br><span class="meta">// TRACKED BY {{ active_app | upper }}</span>{% endif %}</td>
                 <td>{{ file.size | size }}</td>
+{% if not page.simple_media %}
                 <td>{{ file.resolution or "?" }}</td>
                 <td>{{ file.codec or "?" }}</td>
                 <td>{{ file.source or "?" }}</td>
                 <td>{{ file.length or "" }}</td>
+                {% endif %}
               </tr>
             {% endfor %}
           </table>
@@ -219,7 +226,7 @@
                     {{ stray.suggestion.title }} ({{ stray.suggestion.year }})
                     <span class="meta">// {{ stray.suggestion.confidence | upper }}</span>
                     {% if stray.suggestion.folder %}
-                      <br><span class="meta filename">{{ page.app | upper }} KEEPS IT IN: {{ stray.suggestion.folder }}</span>
+                      <br><span class="meta filename">{{ active_app | upper }} KEEPS IT IN: {{ stray.suggestion.folder }}</span>
                     {% endif %}
                   {% else %}<span class="meta">NO MATCH</span>{% endif %}
                 </td>
@@ -256,7 +263,7 @@
         <div class="group">
           <p class="error">// Path to files not found. Check the settings tab and confirm.</p>
           <table class="movie-files">
-            <tr><th>NAME</th><th>CONFIGURED PATH (NOT FOUND)</th><th>{{ page.app | upper }} PATH</th></tr>
+            <tr><th>NAME</th><th>CONFIGURED PATH (NOT FOUND)</th><th>{{ active_app | upper }} PATH</th></tr>
             {% for movie in results.missing_folders %}
               <tr>
                 <td>{{ movie.title }}{% if movie.year %} ({{ movie.year }}){% endif %}</td>
@@ -268,7 +275,7 @@
         </div>
       {% endif %}
     {% else %}
-      <p class="meta">NO {{ page.heading }} SCAN YET. SCAN A FOLDER{{ " OR SCAN WITH " ~ page.app | upper if configured }}.</p>
+      <p class="meta">NO {{ page.heading }} SCAN YET. SCAN A FOLDER{{ " OR SCAN WITH " ~ active_app | upper if configured }}.</p>
     {% endif %}
 
   <div id="play-modal" class="play-modal" hidden>

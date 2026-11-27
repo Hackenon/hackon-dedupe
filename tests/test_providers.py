@@ -62,5 +62,59 @@ class TestRegistry(unittest.TestCase):
         self.assertNotIn("available", statuses[statuses.index("planned"):])
 
 
+class TestWhisparr(unittest.TestCase):
+    def test_whisparr_is_an_available_adult_arr(self):
+        self.assertTrue(providers.is_available("whisparr"))
+        self.assertEqual(providers.role_of("whisparr"), "adult")
+        self.assertEqual(providers.get("whisparr")["kind"], "arr")
+        self.assertEqual(providers.get("whisparr")["port"], 6969)
+        self.assertEqual(providers.secret_field("whisparr"), "api_key")
+
+    def test_adult_role_registered(self):
+        self.assertIn("adult", providers.ROLES)
+        self.assertTrue(providers.ROLES["adult"]["single"])
+        self.assertEqual(providers.available_for("adult"), ["whisparr"])
+        opts = providers.options_for("adult")
+        self.assertEqual([o["key"] for o in opts], ["whisparr"])
+
+    def test_whisparr_does_not_collide_with_radarr(self):
+        # Adult is its own role: Whisparr never shows up as a movie manager.
+        self.assertNotIn("whisparr", providers.for_role("movies"))
+        self.assertEqual(providers.role_of("radarr"), "movies")
+
+    def test_discovery_has_whisparr_port(self):
+        by_port = {t["port"]: t for t in providers.discovery_targets()}
+        self.assertIn(6969, by_port)
+        self.assertEqual(by_port[6969]["keys"], ["whisparr"])
+        self.assertEqual(by_port[6969]["kind"], "arr")
+        self.assertEqual(by_port[6969]["status"], "available")
+
+
+class TestLidarr(unittest.TestCase):
+    def test_lidarr_is_an_available_music_manager(self):
+        self.assertTrue(providers.is_available("lidarr"))
+        self.assertEqual(providers.role_of("lidarr"), "music")
+        self.assertEqual(providers.get("lidarr")["kind"], "lidarr")
+        self.assertEqual(providers.get("lidarr")["port"], 8686)
+        self.assertEqual(providers.secret_field("lidarr"), "api_key")
+
+    def test_music_role_registered(self):
+        self.assertIn("music", providers.ROLES)
+        self.assertTrue(providers.ROLES["music"]["single"])
+        self.assertEqual(providers.available_for("music"), ["lidarr"])
+        self.assertEqual([o["key"] for o in providers.options_for("music")], ["lidarr"])
+
+    def test_lidarr_has_its_own_role(self):
+        for role in ("movies", "tv", "adult"):
+            self.assertNotIn("lidarr", providers.for_role(role))
+
+    def test_discovery_has_lidarr_port(self):
+        by_port = {t["port"]: t for t in providers.discovery_targets()}
+        self.assertIn(8686, by_port)
+        self.assertEqual(by_port[8686]["keys"], ["lidarr"])
+        self.assertEqual(by_port[8686]["kind"], "lidarr")
+        self.assertEqual(by_port[8686]["status"], "available")
+
+
 if __name__ == "__main__":
     unittest.main()

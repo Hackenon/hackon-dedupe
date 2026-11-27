@@ -22,7 +22,7 @@
           <button class="secondary" id="probe-network">&#9654; PROBE LOCAL NETWORK FOR MY SERVERS</button>
           <span id="probe-network-status" class="meta"></span>
         </div>
-        <p class="meta">// LOOKS ONLY ON YOUR OWN NETWORK ({{ network_prefix or '192.168.1' }}.1-254), ONLY ON THE RADARR, SONARR, PLEX,
+        <p class="meta">// LOOKS ONLY ON YOUR OWN NETWORK ({{ network_prefix or '192.168.1' }}.1-254), ONLY ON THE RADARR, SONARR, WHISPARR, LIDARR, MYLAR3, PLEX,
            JELLYFIN/EMBY AND MEDUSA/SICKGEAR PORTS, ONLY WHEN YOU PRESS IT. IT CONTACTS DEVICES ON YOUR NETWORK TO SEE WHICH ONES ANSWER.
            <span class="warn">WHY THIS WORKS: THESE SERVERS ACCEPT CONNECTIONS FROM ANY DEVICE ON YOUR NETWORK. ANYTHING ELSE ON IT
            COULD FIND THEM THE SAME WAY. TO PREVENT IT, KEEP THEM OFF UNTRUSTED NETWORKS AND REQUIRE A SIGN-IN.</span></p>
@@ -203,6 +203,33 @@
 
   <h2>Options</h2>
   <div class="panel" id="options">
+    <div class="subsection">
+      <div class="subhead">APPEARANCE &mdash; LOCK TO ONE COLOUR</div>
+      <div class="indent">
+        <div class="row"><span class="meta">// NORMALLY EACH TAB HAS ITS OWN PHOSPHOR COLOUR (GREEN, PINK, INDIGO, YELLOW) AND THE SCREEN
+          FLIPS GREEN/AMBER NOW AND THEN. LOCK IT AND EVERY PAGE USES THE ONE COLOUR YOU PICK &mdash; NO CYCLING, NO GLITCH FLIP.</span></div>
+        <div class="row"><label class="opt"><input type="checkbox" id="theme-lock-on" {{ "checked" if theme_lock.enabled }}>
+          <span>LOCK THE WHOLE APP TO ONE COLOUR</span></label></div>
+        <div class="row" id="theme-lock-controls">
+          <span class="label">COLOUR:</span>
+          <select id="theme-lock-mode">
+            <option value="green">GREEN &mdash; DEFAULT PHOSPHOR</option>
+            <option value="amber">AMBER</option>
+            <option value="pink">PINK &mdash; WHISPARR</option>
+            <option value="indigo">INDIGO &mdash; LIDARR</option>
+            <option value="yellow">YELLOW &mdash; MYLAR3</option>
+            <option value="custom">CUSTOM&hellip;</option>
+          </select>
+          <input type="color" id="theme-lock-picker" value="{{ theme_lock.custom_hex or '#33ff66' }}"
+                 style="width:42px;height:28px;padding:0;vertical-align:middle;background:none;border:1px solid var(--dim);cursor:pointer;">
+          <input type="text" id="theme-lock-hex" class="hex" spellcheck="false" placeholder="#33ff66" maxlength="7"
+                 value="{{ theme_lock.custom_hex }}" style="width:90px;">
+          <button class="secondary" id="theme-lock-apply">&#9654; APPLY</button>
+        </div>
+        <div class="row"><span id="theme-lock-status" class="meta"></span></div>
+      </div>
+    </div>
+
     <div class="subsection">
       <div class="subhead">VIDEO DETAILS</div>
       <div class="indent">
@@ -401,7 +428,7 @@
       document.querySelectorAll('.provider-panel[data-role="' + role + '"]')
         .forEach(p => { p.hidden = (p.dataset.provider !== chosen); });
     }
-    const SERVICE_ROLE = { radarr: "movies", sonarr: "tv", plex: "media_server", jellyfin: "media_server" };
+    const SERVICE_ROLE = { radarr: "movies", sonarr: "tv", whisparr: "adult", lidarr: "music", mylar3: "comics", plex: "media_server", jellyfin: "media_server" };
     document.querySelectorAll(".provider-select").forEach(sel => {
       syncPicker(sel);
       sel.addEventListener("change", () => syncPicker(sel));
@@ -608,6 +635,23 @@
     // ---- netscan: discover servers on this computer's own network ----
     const probeNetworkButton = document.getElementById("probe-network");
     if (probeNetworkButton) {
+      // Cheeky but harmless: when Whisparr turns up, flash through all three
+      // CRT colours (green -> amber -> pink) and settle back on green.
+      function cycleThemes(modes, rounds) {
+        if (document.body.dataset.themeLock) return;   // colour is locked: skip the detection cycle
+        modes = modes || ["", "amber", "pink"];        // default: green/amber/pink
+        const body = document.body;
+        let i = 0;
+        const total = (rounds || 2) * modes.length + 1;  // land back on green
+        (function step() {
+          body.classList.remove("amber", "pink", "indigo", "yellow");
+          const m = modes[i % modes.length];
+          if (m) body.classList.add(m);
+          i++;
+          if (i < total) setTimeout(step, 240);
+          else body.classList.remove("amber", "pink", "indigo", "yellow");
+        })();
+      }
       function fillService(service, url, apiKey) {
         // Radarr/Sonarr live in .service[data-service]; Plex is #plex.
         const section = service === "plex"
@@ -626,7 +670,7 @@
       probeNetworkButton.addEventListener("click", async () => {
         const status = document.getElementById("probe-network-status");
         const results = document.getElementById("probe-network-results");
-        const steps = ["MAPPING LOCAL SUBNET...", "SWEEPING PORTS 7878 / 8989 / 32400 / 8096 / 8081...", "FINGERPRINTING RESPONDERS..."];
+        const steps = ["MAPPING LOCAL SUBNET...", "SWEEPING PORTS 7878 / 8989 / 6969 / 8686 / 8090 / 32400 / 8096 / 8081...", "FINGERPRINTING RESPONDERS..."];
         probeNetworkButton.disabled = true; results.innerHTML = "";
         let step = 0;
         status.className = "meta";
@@ -656,6 +700,12 @@
           header.textContent = multi
             ? `${group.name.toUpperCase()} // SAME SERVER ON ${group.addresses.length} ADDRESSES`
             : group.name.toUpperCase();
+          if (group.service === "whisparr" && group.supported !== false)
+            header.textContent = "WHISPARR // INTRUDER ACCEPTED \u2665";
+          if (group.service === "lidarr" && group.supported !== false)
+            header.textContent = "LIDARR // TOTALLY TUBULAR \u266a";
+          if (group.service === "mylar3" && group.supported !== false)
+            header.textContent = "MYLAR3 // MWAHAHAHA!";
           block.appendChild(header);
           group.addresses.forEach(a => {
             const row = document.createElement("div");
@@ -686,6 +736,21 @@
           ? ">> A KEY WAS READABLE WITHOUT A SIGN-IN. THAT MEANS ANY DEVICE ON YOUR NETWORK CAN READ IT TOO. TO LOCK IT DOWN, SET THAT SERVER'S AUTHENTICATION TO \"ENABLED\" (SETTINGS > GENERAL > SECURITY).  PREFERRED = THE ADDRESS THAT ANSWERED FASTEST; EITHER WORKS."
           : ">> PICK A SERVER TO FILL IN ITS ADDRESS. YOU STILL ADD THE KEY OR SIGN-IN YOURSELF, THEN SAVE.  PREFERRED = THE ADDRESS THAT ANSWERED FASTEST; EITHER WORKS.";
         results.appendChild(reminder);
+        if (groups.some(g => g.service === "whisparr" && g.supported !== false)) {
+          status.className = "";
+          status.textContent = "\u2665 INTRUDER ACCEPTED! // WHISPARR IS ON THE GUEST LIST";
+          cycleThemes();
+        }
+        if (groups.some(g => g.service === "lidarr" && g.supported !== false)) {
+          status.className = "";
+          status.textContent = "\u266a TOTALLY TUBULAR! // LIDARR IS, LIKE, TOTALLY HERE";
+          cycleThemes(["", "indigo"]);
+        }
+        if (groups.some(g => g.service === "mylar3" && g.supported !== false)) {
+          status.className = "";
+          status.textContent = "MWAHAHAHA! // MYLAR3 ANSWERS THE CALL";
+          cycleThemes(["", "yellow"]);
+        }
       });
     }
 
@@ -719,6 +784,149 @@
       const path = await pickFolder(input.value);
       if (path) input.value = path;
     }));
+
+    // ---- Appearance: lock the whole app to one colour ----
+    (function () {
+      const onBox    = document.getElementById("theme-lock-on");
+      const modeSel  = document.getElementById("theme-lock-mode");
+      const picker   = document.getElementById("theme-lock-picker");
+      const hexIn    = document.getElementById("theme-lock-hex");
+      const applyBtn = document.getElementById("theme-lock-apply");
+      const statusEl = document.getElementById("theme-lock-status");
+      if (!applyBtn) return;
+
+      const PRESET_CLASS = { green: "", amber: "amber", pink: "pink", indigo: "indigo", yellow: "yellow" };
+      const THEME_CLASSES = ["amber", "pink", "indigo", "yellow", "customtheme"];
+
+      function cleanHex(v) {
+        let t = (v || "").trim().replace(/^#/, "").toLowerCase();
+        if (/^[0-9a-f]{3}$/.test(t)) t = t.split("").map(c => c + c).join("");
+        return /^[0-9a-f]{6}$/.test(t) ? "#" + t : "";
+      }
+      const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+      const scaled = (c, f) => "#" + c.map(x => Math.min(255, Math.round(x * f)).toString(16).padStart(2, "0")).join("");
+      function customCss(h) {
+        const c = rgb(h);
+        return `--phos:${h};--rgb:${c[0]}, ${c[1]}, ${c[2]};--dim:${scaled(c, 0.62)};--dark:${scaled(c, 0.21)};--bg:${scaled(c, 0.09)};--amber:#33ff66;`;
+      }
+
+      let liveStyle = document.getElementById("live-custom-theme");
+      function ensureLiveStyle() {
+        if (!liveStyle) { liveStyle = document.createElement("style"); liveStyle.id = "live-custom-theme"; document.head.appendChild(liveStyle); }
+        return liveStyle;
+      }
+      const stripTheme = () => THEME_CLASSES.forEach(c => document.body.classList.remove(c));
+
+      function applyPreset(mode) {
+        stripTheme();
+        const cls = PRESET_CLASS[mode] || "";
+        if (cls) document.body.classList.add(cls);
+        document.body.dataset.themeLock = "1";
+      }
+      function applyCustom(hex) {
+        stripTheme();
+        ensureLiveStyle().textContent = `body.customtheme { ${customCss(hex)} }`;
+        document.body.classList.add("customtheme");
+        document.body.dataset.themeLock = "1";
+      }
+      function applyUnlocked() {
+        stripTheme();
+        delete document.body.dataset.themeLock;
+        if (liveStyle) liveStyle.textContent = "";
+      }
+
+      // Snapshot/restore the body's theme state, so a cancelled preview undoes cleanly.
+      const snapshot = () => ({ cls: document.body.className, lock: document.body.dataset.themeLock || "", css: liveStyle ? liveStyle.textContent : "" });
+      function restore(s) {
+        document.body.className = s.cls;
+        if (s.lock) document.body.dataset.themeLock = s.lock; else delete document.body.dataset.themeLock;
+        if (liveStyle) liveStyle.textContent = s.css;
+      }
+
+      function syncControls() {
+        const custom = modeSel.value === "custom";
+        picker.style.display = custom ? "" : "none";
+        hexIn.style.display = custom ? "" : "none";
+        const off = !onBox.checked;
+        modeSel.disabled = off; picker.disabled = off; hexIn.disabled = off;
+        applyBtn.textContent = off ? "▶ APPLY (TURN OFF LOCK)" : "▶ APPLY";
+      }
+
+      modeSel.value = {{ theme_lock.mode | tojson }};
+      syncControls();
+      picker.addEventListener("input", () => { hexIn.value = picker.value; });
+      hexIn.addEventListener("change", () => { const h = cleanHex(hexIn.value); if (h) { picker.value = h; hexIn.value = h; } });
+      modeSel.addEventListener("change", syncControls);
+      onBox.addEventListener("change", syncControls);
+
+      async function saveTheme(payload) {
+        const { ok, data } = await post("/setup/theme", payload);
+        return ok && data && data.ok;
+      }
+
+      // Custom-colour guardrail: a 10s countdown dialog. REVERT is the default
+      // (focused), and the colour auto-reverts if nothing is chosen in time.
+      function confirmCustom(hex) {
+        return new Promise(resolve => {
+          const overlay = document.createElement("div");
+          overlay.className = "confirm-modal";
+          overlay.innerHTML =
+            '<div class="confirm-box" role="dialog" aria-modal="true">' +
+              '<p class="confirm-title">KEEP THIS COLOUR?</p>' +
+              '<p class="confirm-msg">The whole app is now using ' + hex.toUpperCase() + '. ' +
+                'Keep it, or it reverts on its own in <span id="tl-count">10</span>s.</p>' +
+              '<div class="confirm-actions">' +
+                '<button class="secondary" id="tl-keep" type="button">[ KEEP IT ]</button>' +
+                '<button id="tl-revert" type="button">[ REVERT ]</button>' +
+              '</div>' +
+            '</div>';
+          document.body.appendChild(overlay);
+          const countEl = overlay.querySelector("#tl-count");
+          const revertBtn = overlay.querySelector("#tl-revert");
+          revertBtn.focus();
+          let left = 10;
+          const timer = setInterval(() => { left -= 1; if (countEl) countEl.textContent = String(left); if (left <= 0) finish(false); }, 1000);
+          function finish(keep) {
+            clearInterval(timer);
+            document.removeEventListener("keydown", onKey);
+            overlay.remove();
+            resolve(keep);
+          }
+          function onKey(e) { if (e.key === "Escape") finish(false); else if (e.key === "Enter") { e.preventDefault(); finish(false); } }
+          overlay.querySelector("#tl-keep").addEventListener("click", () => finish(true));
+          revertBtn.addEventListener("click", () => finish(false));
+          document.addEventListener("keydown", onKey);
+          overlay.addEventListener("mousedown", e => { if (e.target === overlay) finish(false); });
+        });
+      }
+
+      applyBtn.addEventListener("click", async () => {
+        const before = snapshot();
+        if (!onBox.checked) {
+          applyUnlocked();
+          const ok = await saveTheme({ enabled: false, mode: modeSel.value, custom: cleanHex(hexIn.value) });
+          if (!ok) restore(before);
+          say(statusEl, ok ? ">> COLOUR LOCK OFF // EACH TAB USES ITS OWN COLOUR AGAIN." : ">> COULD NOT SAVE.", !ok);
+          return;
+        }
+        const mode = modeSel.value;
+        if (mode !== "custom") {
+          applyPreset(mode);
+          const ok = await saveTheme({ enabled: true, mode, custom: "" });
+          if (!ok) restore(before);
+          say(statusEl, ok ? ">> LOCKED TO " + mode.toUpperCase() + " ON EVERY PAGE." : ">> COULD NOT SAVE.", !ok);
+          return;
+        }
+        const hex = cleanHex(hexIn.value || picker.value);
+        if (!hex) { say(statusEl, ">> THAT ISN'T A VALID HEX COLOUR (TRY #33FF66).", true); return; }
+        applyCustom(hex);                       // live preview first
+        const keep = await confirmCustom(hex);
+        if (!keep) { restore(before); say(statusEl, ">> REVERTED // COLOUR NOT CHANGED.", false); return; }
+        const ok = await saveTheme({ enabled: true, mode: "custom", custom: hex });
+        if (!ok) restore(before);
+        say(statusEl, ok ? ">> LOCKED TO CUSTOM COLOUR " + hex.toUpperCase() + " ON EVERY PAGE." : ">> COULD NOT SAVE.", !ok);
+      });
+    })();
 
   </script>
 {% endblock %}

@@ -21,6 +21,7 @@ from pathlib import Path
 import paths
 
 import providers
+import theming
 import vault
 from safejson import read_json, write_json
 
@@ -33,6 +34,9 @@ OLD_SHORTCUTS_FILE = paths.user_data("shortcuts.json")
 SERVICES = {
     "radarr": {"name": "Radarr", "media": "movies", "port": 7878},
     "sonarr": {"name": "Sonarr", "media": "TV shows", "port": 8989},
+    "whisparr": {"name": "Whisparr", "media": "adult videos", "port": 6969},
+    "lidarr": {"name": "Lidarr", "media": "music", "port": 8686},
+    "mylar3": {"name": "Mylar3", "media": "comics", "port": 8090},
 }
 
 DEFAULTS = {
@@ -40,8 +44,10 @@ DEFAULTS = {
     "shortcuts": [],              # photo folder shortcuts: [{"name": ..., "path": ...}]
     "media_details": "button",    # read missing video details: "button" (after a scan) or "auto"
     "bug_report_repo": "",        # GitHub repository for bug reports, e.g. "owner/hackon-dedupe"
+    # Lock the whole app to one colour (off = each tab keeps its own). See theming.py.
+    "theme_lock": {"enabled": False, "mode": "green", "custom": ""},
     # Which provider fills each role (see providers.py). Blank = not chosen yet.
-    "roles": {role: "" for role in ("media_server", "movies", "tv")},
+    "roles": {role: "" for role in providers.ROLES},
     # One block per service, e.g. "radarr": {"url": ..., "api_key": ..., "path_map": {...}}
     **{
         service: {
@@ -143,6 +149,8 @@ def valid_settings(data):
         return False
     if not isinstance(data.get("bug_report_repo", ""), str):
         return False
+    if not theming.valid_theme_lock(data.get("theme_lock", {})):
+        return False
     roles = data.get("roles", {})
     if not (isinstance(roles, dict)
             and all(isinstance(k, str) and isinstance(v, str) for k, v in roles.items())):
@@ -217,7 +225,7 @@ def provider_configured(settings, key):
         return False
     # Library managers also need at least one mapped folder; a media server
     # maps libraries but can work from its own paths.
-    if providers.role_of(key) in ("movies", "tv"):
+    if providers.role_of(key) in ("movies", "tv", "adult", "music", "comics"):
         return any(config.get("path_map", {}).values())
     return True
 

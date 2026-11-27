@@ -18,6 +18,8 @@ from pathlib import Path
 from scan import is_system_file, is_system_folder
 
 VIDEO_TYPES = {".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".wmv", ".mpg", ".webm"}
+AUDIO_TYPES = {".mp3", ".flac", ".m4a", ".aac", ".wav", ".ogg", ".opus", ".wma", ".aiff", ".ape"}
+COMIC_TYPES = {".cbz", ".cbr", ".cb7", ".cbt", ".cba", ".pdf"}
 
 # Extras that Plex, Radarr and Sonarr expect inside media folders. Ignored completely.
 EXTRAS_FOLDERS = {
@@ -47,6 +49,34 @@ def video_files(folder):
         for name in files:
             path = Path(current) / name
             if (path.suffix.lower() in VIDEO_TYPES and not is_system_file(name)
+                    and not is_extra(path)):
+                found.append(path)
+    return found
+
+
+def audio_files(folder):
+    """Every audio file under `folder`, skipping extras and system files."""
+    found = []
+    for current, subfolders, files in os.walk(folder):
+        subfolders[:] = [name for name in subfolders
+                         if not is_system_folder(name) and name.lower() not in EXTRAS_FOLDERS]
+        for name in files:
+            path = Path(current) / name
+            if (path.suffix.lower() in AUDIO_TYPES and not is_system_file(name)
+                    and not is_extra(path)):
+                found.append(path)
+    return found
+
+
+def comic_files(folder):
+    """Every comic/manga file under `folder`, skipping extras and system files."""
+    found = []
+    for current, subfolders, files in os.walk(folder):
+        subfolders[:] = [name for name in subfolders
+                         if not is_system_folder(name) and name.lower() not in EXTRAS_FOLDERS]
+        for name in files:
+            path = Path(current) / name
+            if (path.suffix.lower() in COMIC_TYPES and not is_system_file(name)
                     and not is_extra(path)):
                 found.append(path)
     return found
@@ -143,12 +173,60 @@ def file_entry(path, folder, tracked=False, app_file=None, app_name="Radarr"):
     return entry
 
 
+def _kbps(bitrate):
+    """A Lidarr/ffprobe bitrate (bits per second, usually) as a '320 kbps' label."""
+    try:
+        value = int(bitrate)
+    except (TypeError, ValueError):
+        return ""
+    if value <= 0:
+        return ""
+    return f"{round(value / 1000)} kbps" if value > 2000 else f"{value} kbps"
+
+
+def audio_file_entry(path, folder, tracked=False, app_file=None, app_name="Lidarr"):
+    """Describe one audio file for the Music page. Mirrors file_entry() but reads
+    Lidarr's TrackFile audio details; bitrate shows where video shows resolution,
+    format where video shows codec. ffprobe fills anything Lidarr doesn't give."""
+    entry = {
+        "name": str(path.relative_to(folder)),
+        "size": path.stat().st_size,
+        "tracked": tracked,
+        "keep": tracked,
+    }
+    if app_file:
+        media = app_file.get("mediaInfo") or {}
+        quality = ((app_file.get("quality") or {}).get("quality") or {})
+        entry.update({
+            "resolution": _kbps(media.get("audioBitrate")),      # shown under BITRATE
+            "codec": (media.get("audioCodec") or quality.get("name") or "").upper(),
+            "source": quality.get("name", ""),
+            "length": "",
+            "details_from": app_name,
+        })
+    else:
+        entry.update({"resolution": "", "codec": "", "source": "", "length": "",
+                      "details_from": "file name"})
+    return entry
+
+
+def comic_file_entry(path, folder, tracked=False, app_file=None, app_name="Mylar3"):
+    """Describe one comic file for the Comics page. Comics have no resolution /
+    codec / length, so the page shows just the file and its size."""
+    return {
+        "name": str(path.relative_to(folder)),
+        "size": path.stat().st_size,
+        "tracked": tracked,
+        "keep": tracked,
+    }
+
+
 def folder_key(path):
     """A folder path in a form that's easy to compare (lowercase, forward slashes)."""
     return str(path).replace("\\", "/").rstrip("/").lower()
 
 
-def find_strays(path_map, known_folders, by_title):
+def find_strays(path_map, known_folders, by_title, lister=video_files, types=VIDEO_TYPES):
     """List folders and loose video files in the root folders that belong to
     no movie or show. Each gets a suggested match where one can be worked out.
 
@@ -162,7 +240,7 @@ def find_strays(path_map, known_folders, by_title):
             if entry.is_dir():
                 if is_system_folder(entry.name) or folder_key(entry) in known_folders:
                     continue
-                videos = video_files(entry)
+                videos = lister(entry)
                 strays.append({
                     "name": entry.name,
                     "path": str(entry),
@@ -172,7 +250,7 @@ def find_strays(path_map, known_folders, by_title):
                     "details": details_from_name(entry.name),
                     "suggestion": suggest_match(entry.name, by_title),
                 })
-            elif entry.suffix.lower() in VIDEO_TYPES and not is_system_file(entry.name):
+            elif entry.suffix.lower() in types and not is_system_file(entry.name):
                 strays.append({
                     "name": entry.name,
                     "path": str(entry),

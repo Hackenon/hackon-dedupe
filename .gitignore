@@ -15,6 +15,9 @@ settings.json
 movie_results.json
 *.broken-*.json
 tv_results.json
+whisparr_results.json
+music_results.json
+comic_results.json
 deleted_photos.json
 deleted_movies.json
 deleted_tv.json

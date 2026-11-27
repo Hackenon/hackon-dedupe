@@ -62,5 +62,51 @@ class TestRoleAccessors(unittest.TestCase):
         self.assertEqual(settings.role_config({"roles": {}}, "tv"), ("", None))
 
 
+class TestWhisparrSettings(unittest.TestCase):
+    def test_defaults_include_adult_role_and_whisparr_block(self):
+        self.assertIn("adult", settings.DEFAULTS["roles"])
+        self.assertIn("whisparr", settings.SERVICES)
+        self.assertIn("whisparr", settings.DEFAULTS)
+        self.assertEqual(settings.DEFAULTS["whisparr"]["url"], "")
+        self.assertIn(("whisparr", "api_key"), settings.SECRETS)
+
+    def test_whisparr_needs_a_mapped_folder(self):
+        self.assertFalse(settings.provider_configured(
+            {"whisparr": {"url": "u", "api_key": "k", "path_map": {}}}, "whisparr"))
+        self.assertTrue(settings.provider_configured(
+            {"whisparr": {"url": "u", "api_key": "k", "path_map": {"/a": "/b"}}}, "whisparr"))
+
+    def test_infer_roles_picks_whisparr_for_adult(self):
+        s = {
+            "roles": {r: "" for r in ("media_server", "movies", "tv", "adult")},
+            "whisparr": {"url": "u", "api_key": "k", "path_map": {"/a": "/b"}},
+        }
+        settings._infer_roles(s)
+        self.assertEqual(s["roles"]["adult"], "whisparr")
+
+
+class TestLidarrSettings(unittest.TestCase):
+    def test_defaults_include_music_role_and_lidarr_block(self):
+        self.assertIn("music", settings.DEFAULTS["roles"])
+        self.assertIn("lidarr", settings.SERVICES)
+        self.assertIn("lidarr", settings.DEFAULTS)
+        self.assertEqual(settings.DEFAULTS["lidarr"]["url"], "")
+        self.assertIn(("lidarr", "api_key"), settings.SECRETS)
+
+    def test_lidarr_needs_a_mapped_folder(self):
+        self.assertFalse(settings.provider_configured(
+            {"lidarr": {"url": "u", "api_key": "k", "path_map": {}}}, "lidarr"))
+        self.assertTrue(settings.provider_configured(
+            {"lidarr": {"url": "u", "api_key": "k", "path_map": {"/a": "/b"}}}, "lidarr"))
+
+    def test_infer_roles_picks_lidarr_for_music(self):
+        s = {
+            "roles": {r: "" for r in ("media_server", "movies", "tv", "adult", "music")},
+            "lidarr": {"url": "u", "api_key": "k", "path_map": {"/a": "/b"}},
+        }
+        settings._infer_roles(s)
+        self.assertEqual(s["roles"]["music"], "lidarr")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -19,7 +19,7 @@ with a full undo.
 - **Duplicates are never deleted.** Files you untick are *moved* to a `_review` folder
   inside the scanned folder, keeping their subfolder structure. You delete
   them yourself when you're sure. The one exception is **Remove empty folders**
-  on the Movies/TV pages: folders you tick there are deleted permanently, after
+  on the library pages (Movies, TV, Adult, Music): folders you tick there are deleted permanently, after
   you see their contents and confirm.
 - **Undo** puts the last batch of moved files back exactly where they were.
 - **A group with nothing ticked is skipped**, so you can't accidentally move every copy.
@@ -58,20 +58,31 @@ open in your browser (see *Security and privacy* below).
 5. **The web app** (`app.py`, Flask) shows the groups, saves your Keep/Move
    choices, and moves files (`mover.py`) with a log for undo.
 
-## Movie duplicates (Radarr)
+## Library duplicates (Radarr, Sonarr, Whisparr, Lidarr, Mylar3)
 
-With Radarr connected on the setup screen, **[3] MOVIES** compares every movie
-Radarr knows with what's actually in its folder. It lists untracked extra copies
-(next to the file Radarr tracks), stray folders and loose files (with a suggested
-matching movie), and missing folders. It is read-only. Trailers, featurettes,
-samples and other extras are ignored.
+Connect a library manager on the setup screen and its tab cross-checks everything it
+knows with what's actually in the folders: untracked extra copies (next to the file the
+manager tracks), stray folders and loose files (with a suggested match), and missing
+folders. All read-only; trailers, samples and other extras are ignored.
+
+- **MOVIES** — Radarr (movies)
+- **TV** — Sonarr (TV episodes)
+- **ADULT** — Whisparr (adult scenes/movies; auto-detects the V2 or V3 edition)
+- **MUSIC** — Lidarr (music tracks; also reads format / bitrate / length with ffprobe)
+- **COMICS** — Mylar3 (comic series; its own command-style API, wired up separately)
+
+The ADULT, MUSIC and COMICS tabs stay hidden until their manager is connected. Every tab also has
+a **SCAN FOLDER** mode that finds byte-identical and same-title duplicates in any folder,
+with no manager at all.
 
 ## Setup screen
 
-The first time the app opens, it shows a **SETUP** screen for optional connections
-(currently Radarr; Plex and Sonarr are planned). Photo scanning works without
-any of them, so you can skip it. Settings are saved to `settings.json`; API keys
-are never sent back to the browser.
+The first time the app opens, it shows a **SETUP** screen for optional connections: a
+media server (**Plex** or **Jellyfin**) and the library managers **Radarr** (movies),
+**Sonarr** (TV), **Whisparr** (adult), **Lidarr** (music) and **Mylar3** (comics). One click on **PROBE LOCAL
+NETWORK** can find them on your own network. Photo scanning works without any of them, so
+you can skip it. Settings are saved to `settings.json`; API keys are never sent back to
+the browser.
 
 ## Security and privacy
 
@@ -91,7 +102,7 @@ are never sent back to the browser.
   can use it, but so can every other device on that network. The app shows a banner
   while it's open.
 - **Bug reports are never sent automatically.** You review each one and submit it on
-  GitHub yourself. API keys, network addresses and your Windows username are removed;
+  GitHub yourself; the app can also look up a reported issue's status (read-only, no token stored). API keys, network addresses and your Windows username are removed;
   **file and folder names are not**, which can reveal your NAS's name, movie and show
   titles, Plex library names and photo folder names. Edit them on GitHub before
   submitting if you'd rather not share them.
