@@ -57,7 +57,7 @@
     <div class="panel">
       <p>&gt;&gt; TIP: CONNECT {{ active_app | upper }} FOR SMARTER RESULTS</p>
       <p class="meta">{{ about }}</p>
-      <p><a href="/setup">&gt; SET UP {{ active_app | upper }} IN SETUP</a></p>
+      <p><a href="/settings">&gt; SET UP {{ active_app | upper }} IN SETTINGS</a></p>
     </div>
   {% endif %}
 
@@ -79,7 +79,7 @@
         <span class="warn" id="tracked-warn" {{ "hidden" if not tracked_to_move }}>
           !! {{ tracked_to_move }} TICKED FILE(S) ARE STILL TRACKED BY {{ active_app | upper }}. MOVING THEM MAY MAKE {{ active_app | upper }} RE-DOWNLOAD THEM.</span>
         <span id="move-result" class="meta"></span>
-        <p class="meta">// DEFAULT MOVES GO TO {% if move_default %}{{ move_default }}{% else %}a _review folder inside each root folder, and _review/* is added to .plexignore{% endif %} (nothing is deleted{% if not move_default %}; set a default in SETUP &gt; OPTIONS{% endif %}).
+        <p class="meta">// DEFAULT MOVES GO TO {% if move_default %}{{ move_default }}{% else %}a _review folder inside each root folder, and _review/* is added to .plexignore{% endif %} (nothing is deleted{% if not move_default %}; set a default in SETTINGS &gt; OPTIONS{% endif %}).
            "TO LOCATION" browses to a folder to relocate strays (e.g. fix the library). {{ active_app | upper }}{{ " AND PLEX" if active_app }} RESCAN AFTER. UNDO PUTS THE LAST BATCH BACK.</p>
       </div>
 
@@ -107,7 +107,7 @@
         <h2>Not checked <small>{{ results.unmapped | length }}</small></h2>
         <div class="group">
           <p class="meta">// {{ active_app | upper }} SAYS THESE LIVE IN A FOLDER THIS APP CAN'T TRANSLATE TO A PATH ON THIS COMPUTER.
-             FIX: MAP THAT ROOT FOLDER IN SETUP, OR IN {{ active_app | upper }} EDIT THE {{ page.one_thing | upper }}'S PATH
+             FIX: MAP THAT ROOT FOLDER IN SETTINGS, OR IN {{ active_app | upper }} EDIT THE {{ page.one_thing | upper }}'S PATH
              SO IT'S INSIDE ONE OF ITS ROOT FOLDERS. THEN SCAN AGAIN.</p>
           <table class="movie-files">
             <tr><th>{{ page.one_thing | upper if page.one_thing == "movie" else "SHOW" }}</th><th>PATH IN {{ active_app | upper }}</th><th>LIKELY REASON</th></tr>

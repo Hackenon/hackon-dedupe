@@ -16,10 +16,10 @@ folder it came from, keeping the path below that root. Each move batch is saved
 import shutil
 from datetime import datetime
 from pathlib import Path
-import paths
 
-from mover import free_path
 import mediaserver
+import paths
+from mover import free_path
 from safejson import read_json, write_json
 from scan import REVIEW_FOLDER
 
@@ -27,6 +27,7 @@ from scan import REVIEW_FOLDER
 MOVES_FILES = {
     "movies": paths.user_data("movie_moves.json"),
     "tv": paths.user_data("tv_moves.json"),
+    "music": paths.user_data("music_moves.json"),
 }
 
 

@@ -277,7 +277,7 @@ def first_run():
     so clicking it never bounces back here."""
     if (request.endpoint == "start" and not load_settings()["setup_done"]
             and not session.get("saw_setup")):
-        return redirect(url_for("setup"))
+        return redirect(url_for("settings"))
 
 
 def photo_results_context():
@@ -387,7 +387,13 @@ def help_page():
 
 
 @app.route("/setup")
-def setup():
+def setup_redirect():
+    """The Setup tab was renamed to Settings; keep old links working."""
+    return redirect(url_for("settings"))
+
+
+@app.route("/settings")
+def settings():
     settings = load_settings()
     services = [
         {
@@ -472,7 +478,7 @@ def _probe_provider(service, url, api_key):
     return arr.status(url, api_key, name), arr.root_folders(url, api_key, name)
 
 
-@app.post("/setup/probe-network")  # netscan
+@app.post("/settings/probe-network")  # netscan
 def setup_probe_network():
     """Scan this computer's own /24 for Radarr, Sonarr and Plex."""
     if not netscan.ENABLED:
@@ -483,7 +489,7 @@ def setup_probe_network():
     return result
 
 
-@app.post("/setup/<service>/probe-key")  # apikey
+@app.post("/settings/<service>/probe-key")  # apikey
 def setup_probe_key(service):
     """Read the API key from Radarr/Sonarr when it trusts this network."""
     app_name = service_or_404(service)
@@ -506,7 +512,7 @@ def setup_probe_key(service):
     return {"found": True, "api_key": key, "version": info.get("version", "?")}
 
 
-@app.post("/setup/<service>/test")
+@app.post("/settings/<service>/test")
 def setup_test(service):
     app_name = service_or_404(service)
     url, api_key = connection_details(service, request.json or {})
@@ -530,7 +536,7 @@ def reachable(path):
     return bool(path) and Path(path).is_dir()
 
 
-@app.post("/setup/try-host")
+@app.post("/settings/try-host")
 def setup_try_host():
     """Try network paths with a different server address.
 
@@ -548,13 +554,13 @@ def setup_try_host():
     return {"attempts": attempts}
 
 
-@app.post("/setup/check-path")
+@app.post("/settings/check-path")
 def setup_check_path():
     path = (request.json or {}).get("path", "").strip()
     return {"exists": reachable(path)}
 
 
-@app.post("/setup/save")
+@app.post("/settings/save")
 def setup_save():
     """Save every service at once. A service left completely blank is fine."""
     form = (request.json or {}).get("services", {})
@@ -612,7 +618,7 @@ def setup_save():
     return {"ok": True, "key_hints": key_hints}
 
 
-@app.post("/setup/theme")
+@app.post("/settings/theme")
 def setup_theme():
     """Save the lock-to-one-colour setting. The page applies the colour live
     first; this only persists the choice (or clears it)."""
@@ -634,7 +640,7 @@ def setup_theme():
 ffmpeg_job = {"running": False, "log": [], "done": False, "error": None}
 
 
-@app.post("/setup/get-ffmpeg")
+@app.post("/settings/get-ffmpeg")
 def get_ffmpeg():
     """DOWNLOAD FFMPEG button: fetch an LGPL ffprobe into the app's bin folder."""
     if ffprobe_path():
@@ -665,7 +671,7 @@ def get_ffmpeg():
     return {"ok": True, "started": True, "size_hint": ffmpegsetup.size_hint()}
 
 
-@app.route("/setup/get-ffmpeg/status")
+@app.route("/settings/get-ffmpeg/status")
 def get_ffmpeg_status():
     since = request.args.get("since", 0, type=int)
     return {
@@ -679,7 +685,7 @@ def get_ffmpeg_status():
 
 # ---- Plex: PIN sign-in and connection test
 
-@app.post("/setup/plex/signin")
+@app.post("/settings/plex/signin")
 def plex_signin_start():
     """Ask plex.tv for a PIN; the page opens Plex's approval page in a new tab."""
     try:
@@ -689,7 +695,7 @@ def plex_signin_start():
     return {"pin_id": pin_id, "page": page}
 
 
-@app.route("/setup/plex/signin/<int:pin_id>")
+@app.route("/settings/plex/signin/<int:pin_id>")
 def plex_signin_check(pin_id):
     """Called every few seconds by the page until you've approved the PIN."""
     try:
@@ -704,7 +710,7 @@ def plex_signin_check(pin_id):
     return {"signed_in": True}
 
 
-@app.post("/setup/plex/signout")
+@app.post("/settings/plex/signout")
 def plex_signout():
     settings = load_settings()
     settings["plex"]["token"] = ""
@@ -712,7 +718,7 @@ def plex_signout():
     return {"ok": True}
 
 
-@app.post("/setup/plex/backdoor")  # backdoor
+@app.post("/settings/plex/backdoor")  # backdoor
 def plex_backdoor_probe():
     """Knock on Plex without a token and remember whether it let us in."""
     if not plexbackdoor.ENABLED:
@@ -730,7 +736,7 @@ def plex_backdoor_probe():
     return {"open": is_open, "network": network_prefix()}
 
 
-@app.post("/setup/plex/test")
+@app.post("/settings/plex/test")
 def plex_test():
     settings = load_settings()
     url = plex.normalize_url((request.json or {}).get("url", ""))
@@ -750,7 +756,7 @@ def plex_test():
     return {"name": name, "version": version, "libraries": found}
 
 
-@app.post("/setup/jellyfin/test")
+@app.post("/settings/jellyfin/test")
 def jellyfin_test():
     """Validate the Jellyfin address + API key and list its library folders.
     Returns the same shape the generic service panel expects (root_folders)."""
@@ -772,7 +778,7 @@ def jellyfin_test():
     return {"name": name, "version": version, "root_folders": folders}
 
 
-@app.post("/setup/skip")
+@app.post("/settings/skip")
 def setup_skip():
     settings = load_settings()
     settings["setup_done"] = True
@@ -1269,7 +1275,7 @@ def rescan_plex(settings, library_type, local_folder=None):
 
     server_path = to_server_path(local_folder, config["path_map"])
     if server_path is None:
-        return "PLEX NOT ASKED TO RESCAN: THIS FOLDER ISN'T MAPPED IN SETUP'S PLEX SECTION"
+        return "PLEX NOT ASKED TO RESCAN: THIS FOLDER ISN'T MAPPED IN THE SETTINGS PLEX SECTION"
     for library in found:
         if any(folder_key(server_path).startswith(folder_key(f)) for f in library["folders"]):
             plex.refresh(config["url"], client_id, config["token"], library["key"], path=server_path)
@@ -1332,7 +1338,7 @@ def start_tv_scan():
 @app.route("/whisparr")
 def whisparr_page():
     if not role_connected(load_settings(), "adult"):
-        return redirect("/setup")
+        return redirect("/settings")
     return media_page("whisparr")
 
 
@@ -1344,7 +1350,7 @@ def start_whisparr_scan():
 @app.route("/music")
 def music_page():
     if not role_connected(load_settings(), "music"):
-        return redirect("/setup")
+        return redirect("/settings")
     return media_page("music")
 
 
@@ -1356,7 +1362,7 @@ def start_music_scan():
 @app.route("/comics")
 def comics_page():
     if not role_connected(load_settings(), "comics"):
-        return redirect("/setup")
+        return redirect("/settings")
     return media_page("comics")
 
 
@@ -1709,7 +1715,7 @@ def unexpected_error(error):
         error_id = errorlog.record_error(f"{request.method} {request.path}", error, load_settings())
     except Exception:
         error_id = None
-    if request.method != "GET" or request.path.startswith(("/scan/status", "/setup/", "/thumb/")):
+    if request.method != "GET" or request.path.startswith(("/scan/status", "/settings/", "/thumb/")):
         return jsonify(error=f"Unexpected error: {error}", error_id=error_id), 500
     return render_template("error.html", error=error, error_id=error_id), 500
 
