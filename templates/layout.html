@@ -163,6 +163,17 @@
     .flash { border: 1px solid var(--phos); padding: 8px 12px; }
     .flash.file-notice { border-color: var(--amber); color: var(--amber); text-shadow: 0 0 6px var(--amber); }
     .warn { color: var(--amber); margin: -4px 0 10px; font-size: 13px; }
+    /* Integration-testing caution banner: always amber, so it reads as a warning in any theme. */
+    .caution { border: 2px solid #ffb000; background: rgba(255, 176, 0, .07);
+               padding: 10px 14px 12px; margin: 22px 0 10px; box-shadow: 0 0 8px rgba(255, 176, 0, .25); }
+    .caution-title { color: #ffb000; font-weight: bold; letter-spacing: 1px; margin: 0 0 6px;
+                     text-shadow: 0 0 6px rgba(255, 176, 0, .6); }
+    .caution-sub { color: #ffb000; margin: 0; font-size: 13px; }
+    /* The whole Integration-testing group sits in one amber-railed container so the
+       Adult/Comics panels read as part of the section, not loose below it. */
+    .integration { border-left: 4px solid #ffb000; background: rgba(255, 176, 0, .04);
+                   padding: 2px 16px 14px; margin: 20px 0 10px; }
+    .integration-head { color: #ffb000; text-shadow: 0 0 6px rgba(255, 176, 0, .5); }
     pre.report { white-space: pre-wrap; word-break: break-all; font-size: 12px; max-height: 480px; overflow: auto;
                  background: #000; border: 1px solid var(--dim); padding: 10px; margin: 0; }
     #bug-link a { color: var(--amber); }
@@ -190,6 +201,21 @@
       background: #000; border: 1px solid var(--dim); padding: 6px 8px; caret-color: var(--phos);
     }
     input[type=text]:focus, input[type=password]:focus { outline: none; border-color: var(--phos); box-shadow: 0 0 8px rgba(var(--rgb), .4); }
+    /* Phosphor-themed dropdowns: native selects look off-theme and auto-size to their text,
+       so they came out mismatched. appearance:none lets us style the box; the caret is drawn
+       from two gradients in var(--phos) so it follows whatever theme/colour-lock is active. */
+    select {
+      font: inherit; color: var(--phos); text-shadow: var(--glow); cursor: pointer;
+      background-color: #000; border: 1px solid var(--dim); padding: 6px 30px 6px 8px;
+      appearance: none; -webkit-appearance: none; -moz-appearance: none;
+      background-image: linear-gradient(45deg, transparent 50%, var(--phos) 50%),
+                        linear-gradient(135deg, var(--phos) 50%, transparent 50%);
+      background-position: right 15px center, right 10px center;
+      background-size: 5px 5px, 5px 5px; background-repeat: no-repeat, no-repeat;
+    }
+    select:focus { outline: none; border-color: var(--phos); box-shadow: 0 0 8px rgba(var(--rgb), .4); }
+    select option { background: #000; color: var(--phos); }
+    .provider-select { min-width: 260px; }   /* uniform width for all the role dropdowns */
     /* Phosphor-themed radios and checkboxes (native ones look broken on the CRT theme). */
     input[type=radio], input[type=checkbox] {
       appearance: none; -webkit-appearance: none; flex: none;
@@ -321,11 +347,8 @@
     .confirm-actions { display: flex; gap: 12px; justify-content: flex-end; }
 
   </style>
-  {% if theme_lock.enabled and theme_lock.custom_css %}
-  <style>body.customtheme { {{ theme_lock.custom_css }} }</style>
-  {% endif %}
 </head>
-<body class="{% if theme_lock.enabled %}{{ theme_lock.class }}{% else %}{% block body_class %}{% endblock %}{% endif %}"{% if theme_lock.enabled %} data-theme-lock="1"{% endif %}>
+<body class="{% if theme_lock.enabled %}{{ theme_lock.class }}{% else %}{% block body_class %}{% endblock %}{% endif %}"{% if theme_lock.enabled %} data-theme-lock="1"{% endif %}{% if theme_lock.enabled and theme_lock.custom_css %} style="{{ theme_lock.custom_css }}"{% endif %}>
   <header>
 <img src="/assets/logo-hackon-static.svg" alt="HackOn — Photo & Video DeDupe" class="logo">
     <nav>
@@ -335,7 +358,7 @@
       {% if show_adult_tab %}<a href="/whisparr" class="{{ 'active' if request.endpoint == 'whisparr_page' }}">ADULT</a>{% endif %}
       {% if show_music_tab %}<a href="/music" class="{{ 'active' if request.endpoint == 'music_page' }}">MUSIC</a>{% endif %}
       {% if show_comics_tab %}<a href="/comics" class="{{ 'active' if request.endpoint == 'comics_page' }}">COMICS</a>{% endif %}
-      <a href="/setup" class="{{ 'active' if request.endpoint == 'setup' }}">SETUP</a>
+      <a href="/settings" class="{{ 'active' if request.endpoint == 'settings' }}">SETTINGS</a>
       <a href="/help" class="{{ 'active' if request.endpoint == 'help_page' }}">HELP</a>
       {% if has_errors %}
         <a href="/errors" class="{{ 'active' if request.endpoint in ('errors_page', 'bug_page') }}">ERRORS{% if unreviewed_errors %} ({{ unreviewed_errors | length }}){% endif %}</a>
@@ -353,7 +376,7 @@
     {% endif %}
     {% if backdoor_open %}{# backdoor #}
       <p class="flash warn">&gt;&gt; PLEX BACKDOOR OPEN (LAST PROBE): ANY DEVICE ON YOUR NETWORK CAN CONTROL PLEX WITHOUT A PASSWORD.
-        CLOSE IT IN PLEX WHEN YOU NO LONGER NEED IT, THEN PROBE AGAIN IN <a href="/setup#plex">SETUP</a>.</p>
+        CLOSE IT IN PLEX WHEN YOU NO LONGER NEED IT, THEN PROBE AGAIN IN <a href="/settings#plex">SETTINGS</a>.</p>
     {% endif %}
     {% for notice in file_notices %}
       <p class="flash file-notice">&gt;&gt; DATA FILE RESET :: {{ notice }}</p>

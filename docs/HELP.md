@@ -14,7 +14,7 @@ connect Radarr, Sonarr, Whisparr, Lidarr, and a media server (Plex or Jellyfin).
 - **MOVIES / TV** — cross-check your library against Radarr / Sonarr to find extra copies and stray
   folders, or **SCAN FOLDER** to scan any folder of movies/TV with no library manager. Once you connect
   **Whisparr**, an **ADULT** tab appears; connect **Lidarr** and a **MUSIC** tab appears; connect **Mylar3** and a **COMICS** tab appears, each working the same way.
-- **SETUP** — pick and connect your apps (a media server, Plex or Jellyfin, plus the Radarr/Sonarr/Whisparr/Lidarr/Mylar3 library managers), set options, and (first run) discover your servers.
+- **SETTINGS** — pick and connect your apps and set options. Sections run media server first, then the Movies, TV and Music library managers; the experimental **Adult** and **Comics** integrations sit under a clearly-marked **Integration testing (use with caution, bugs are expected)** banner. (First run also offers to discover your servers. This tab used to be called Setup; old `/setup` links still work.)
 - **ERRORS** — appears only if something went wrong; lists anything logged on this computer.
 
 ## Photo scan, step by step
@@ -54,7 +54,7 @@ you scan a Plex or Jellyfin library folder without typing a path.
   pre-ticked; folders that still hold files (posters, `.nfo`) are shown and left unticked.
   **DELETE SELECTED PERMANENTLY** removes the ticked ones (**THIS HAS NO UNDO**).
 - **Two move options** — **MOVE → DEFAULT** sends ticked items to the per-app default move folder
-  (set in **Setup > Options**; when it's blank they go to a `_review` folder inside each root, with
+  (set in **Settings > Options**; when it's blank they go to a `_review` folder inside each root, with
   `_review/*` added to `.plexignore`, or an `.ignore` file for Jellyfin). **MOVE TO LOCATION…** browses to a folder to relocate a stray
   (for example to fix the library). Radarr/Sonarr and your media server (Plex or Jellyfin) rescan after either; **UNDO** puts the last
   batch back.
@@ -118,7 +118,7 @@ addresses and your Windows username are removed; file/folder names are not). Fro
 - **"NOT CHECKED" items** — Radarr/Sonarr point at a folder the app can't reach; map that root
   folder in Setup, then scan again.
 - **No preview / SIGNAL LOST thumbnail** — the file moved or was renamed; click it to trace it.
-- **ffprobe not found** — open **Setup > Options** and click **GET FFMPEG**; it downloads the tool
+- **ffprobe not found** — open **Settings > Options** and click **GET FFMPEG**; it downloads the tool
   for you (one click, no winget). The video-details column is optional — duplicate-finding works
   without it.
 - **App won't start / "port in use"** — another copy is running; close it, or it's logged as a

@@ -75,9 +75,9 @@ The ADULT, MUSIC and COMICS tabs stay hidden until their manager is connected. E
 a **SCAN FOLDER** mode that finds byte-identical and same-title duplicates in any folder,
 with no manager at all.
 
-## Setup screen
+## Settings screen
 
-The first time the app opens, it shows a **SETUP** screen for optional connections: a
+The first time the app opens, it shows a **SETTINGS** screen for optional connections: a
 media server (**Plex** or **Jellyfin**) and the library managers **Radarr** (movies),
 **Sonarr** (TV), **Whisparr** (adult), **Lidarr** (music) and **Mylar3** (comics). One click on **PROBE LOCAL
 NETWORK** can find them on your own network. Photo scanning works without any of them, so

@@ -45,7 +45,7 @@ Windows installer offers an **"Allow other computers on your network to reach it
 (off by default) that opens that port for you on Private networks and removes it on uninstall.
 
 ## First run
-1. The **SETUP** page opens. You can **SKIP FOR NOW** — photo scanning needs no setup.
+1. The **SETTINGS** page opens. You can **SKIP FOR NOW** — photo scanning needs no setup.
 2. Optional: on first run, press **PROBE LOCAL NETWORK** to find Radarr/Sonarr/Whisparr/Lidarr/Mylar3/Plex/Jellyfin, or enter them
    by hand, then **SAVE SETTINGS**.
 3. Go to **PHOTO SCAN**, pick a folder, and **RUN SCAN**.

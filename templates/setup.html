@@ -12,26 +12,7 @@
       </select>
     </div>
   {% endmacro %}
-  {% if first_run %}
-    <div class="panel">
-      <p>&gt;&gt; FIRST RUN DETECTED.</p>
-      <p class="meta">Connect your media apps here. Photo scanning works without any of this,
-         so you can skip this and come back later.</p>
-      {% if netscan_enabled %}{# netscan: remove this block to remove the feature #}
-        <div class="row">
-          <button class="secondary" id="probe-network">&#9654; PROBE LOCAL NETWORK FOR MY SERVERS</button>
-          <span id="probe-network-status" class="meta"></span>
-        </div>
-        <p class="meta">// LOOKS ONLY ON YOUR OWN NETWORK ({{ network_prefix or '192.168.1' }}.1-254), ONLY ON THE RADARR, SONARR, WHISPARR, LIDARR, MYLAR3, PLEX,
-           JELLYFIN/EMBY AND MEDUSA/SICKGEAR PORTS, ONLY WHEN YOU PRESS IT. IT CONTACTS DEVICES ON YOUR NETWORK TO SEE WHICH ONES ANSWER.
-           <span class="warn">WHY THIS WORKS: THESE SERVERS ACCEPT CONNECTIONS FROM ANY DEVICE ON YOUR NETWORK. ANYTHING ELSE ON IT
-           COULD FIND THEM THE SAME WAY. TO PREVENT IT, KEEP THEM OFF UNTRUSTED NETWORKS AND REQUIRE A SIGN-IN.</span></p>
-        <div id="probe-network-results"></div>
-      {% endif %}
-    </div>
-  {% endif %}
-
-  {% for service in services %}
+  {% macro service_section(service, pickers, apikey_enabled) %}
     <h2>{{ pickers[service.role].name }}</h2>
     <p class="meta">// {{ pickers[service.role].blurb }}</p>
     {{ provider_picker(pickers[service.role], service.role) }}
@@ -84,7 +65,25 @@
         </div>
       </div>
     </div>
-  {% endfor %}
+  {% endmacro %}
+  {% if first_run %}
+    <div class="panel">
+      <p>&gt;&gt; FIRST RUN DETECTED.</p>
+      <p class="meta">Connect your media apps here. Photo scanning works without any of this,
+         so you can skip this and come back later.</p>
+      {% if netscan_enabled %}{# netscan: remove this block to remove the feature #}
+        <div class="row">
+          <button class="secondary" id="probe-network">&#9654; PROBE LOCAL NETWORK FOR MY SERVERS</button>
+          <span id="probe-network-status" class="meta"></span>
+        </div>
+        <p class="meta">// LOOKS ONLY ON YOUR OWN NETWORK ({{ network_prefix or '192.168.1' }}.1-254), ONLY ON THE RADARR, SONARR, WHISPARR, LIDARR, MYLAR3, PLEX,
+           JELLYFIN/EMBY AND MEDUSA/SICKGEAR PORTS, ONLY WHEN YOU PRESS IT. IT CONTACTS DEVICES ON YOUR NETWORK TO SEE WHICH ONES ANSWER.
+           <span class="warn">WHY THIS WORKS: THESE SERVERS ACCEPT CONNECTIONS FROM ANY DEVICE ON YOUR NETWORK. ANYTHING ELSE ON IT
+           COULD FIND THEM THE SAME WAY. TO PREVENT IT, KEEP THEM OFF UNTRUSTED NETWORKS AND REQUIRE A SIGN-IN.</span></p>
+        <div id="probe-network-results"></div>
+      {% endif %}
+    </div>
+  {% endif %}
 
   <h2>{{ pickers.media_server.name }}</h2>
   <p class="meta">// {{ pickers.media_server.blurb }}</p>
@@ -199,6 +198,21 @@
         {% endfor %}
       </div>
     </div>
+  </div>
+
+  {% for service in services if service.role not in ['adult', 'comics'] %}
+    {{ service_section(service, pickers, apikey_enabled) }}
+  {% endfor %}
+
+  <h2 class="integration-head">Integration testing</h2>
+  <div class="integration">
+  <div class="caution">
+    <p class="caution-title">⚠ USE WITH CAUTION &mdash; BUGS ARE EXPECTED</p>
+    <p class="caution-sub">// THESE LEAN ON THIRD-PARTY PROJECTS THAT ARE ROUGH AROUND THE EDGES. EACH TAB STAYS HIDDEN UNTIL ITS APP IS CONNECTED.</p>
+  </div>
+  {% for service in services if service.role in ['adult', 'comics'] %}
+    {{ service_section(service, pickers, apikey_enabled) }}
+  {% endfor %}
   </div>
 
   <h2>Options</h2>
@@ -340,7 +354,7 @@
       const status = row.querySelector(".path-status");
       const path = row.querySelector(".pc-path").value;
       if (!path) { say(status, ""); return; }
-      const { data } = await post("/setup/check-path", { path });
+      const { data } = await post("/settings/check-path", { path });
       say(status, data.exists ? "[OK]" : "[NOT FOUND]", !data.exists);
     }
 
@@ -398,7 +412,7 @@
         prompt.querySelector(".try-host").addEventListener("click", async () => {
           const status = prompt.querySelector(".host-status");
           say(status, "TRYING...");
-          const { ok, data } = await post("/setup/try-host",
+          const { ok, data } = await post("/settings/try-host",
             { host: prompt.querySelector(".alt-host").value, paths });
           if (!ok) { say(status, "ERROR: " + data.error, true); return; }
 
@@ -453,7 +467,7 @@
         const steps = ["PROBING " + name.toUpperCase() + "...", "REQUESTING INIT DATA...", "EXTRACTING API KEY..."];
         grabButton.disabled = true; out.className = "grab-result meta";
         for (const line of steps) { out.textContent = line; await new Promise(r => setTimeout(r, 500)); }
-        const { ok, data } = await post(`/setup/${section.dataset.service}/probe-key`, { url: section.querySelector(".url").value });
+        const { ok, data } = await post(`/settings/${section.dataset.service}/probe-key`, { url: section.querySelector(".url").value });
         grabButton.disabled = false;
         if (!ok) { out.className = "grab-result error"; out.textContent = "ERROR: " + data.error; return; }
         if (!data.found) {
@@ -470,7 +484,7 @@
       section.querySelector(".test").addEventListener("click", async () => {
         const result = section.querySelector(".test-result");
         say(result, "CONNECTING...");
-        const { ok, data } = await post(`/setup/${section.dataset.service}/test`, {
+        const { ok, data } = await post(`/settings/${section.dataset.service}/test`, {
           url: section.querySelector(".url").value,
           api_key: section.querySelector(".api-key").value,
         });
@@ -511,7 +525,7 @@
     document.getElementById("plex-signin").addEventListener("click", async () => {
       const status = document.getElementById("plex-status");
       say(status, "ASKING PLEX FOR A SIGN-IN CODE...");
-      const { ok, data } = await post("/setup/plex/signin");
+      const { ok, data } = await post("/settings/plex/signin");
       if (!ok) { say(status, "ERROR: " + data.error, true); return; }
       window.open(data.page, "_blank");  // Plex's own approval page
       say(status, "WAITING FOR YOU TO APPROVE \"HACKON PHOTO & VIDEO DEDUPE\" IN THE PLEX TAB...");
@@ -522,7 +536,7 @@
           say(status, "SIGN-IN TIMED OUT. CLICK SIGN IN WITH PLEX TO TRY AGAIN.", true);
           return;
         }
-        const response = await fetch(`/setup/plex/signin/${data.pin_id}`);
+        const response = await fetch(`/settings/plex/signin/${data.pin_id}`);
         const result = await response.json();
         if (!response.ok) { say(status, "ERROR: " + result.error, true); return; }
         if (result.signed_in) showPlexSignedIn(true);
@@ -532,7 +546,7 @@
     });
 
     document.getElementById("plex-signout").addEventListener("click", async () => {
-      await post("/setup/plex/signout");
+      await post("/settings/plex/signout");
       showPlexSignedIn(false);
     });
 
@@ -544,7 +558,7 @@
       backdoorButton.disabled = true;
       status.className = "meta";
       for (const line of knocks) { status.textContent = line; await new Promise(r => setTimeout(r, 600)); }
-      const { ok, data } = await post("/setup/plex/backdoor", { url: plexSection.querySelector(".url").value });
+      const { ok, data } = await post("/settings/plex/backdoor", { url: plexSection.querySelector(".url").value });
       backdoorButton.disabled = false;
       if (!ok) { status.className = "error"; status.textContent = "ERROR: " + data.error; return; }
       status.className = data.open ? "" : "warn";
@@ -556,7 +570,7 @@
     plexSection.querySelector(".test").addEventListener("click", async () => {
       const result = plexSection.querySelector(".test-result");
       say(result, "CONNECTING...");
-      const { ok, data } = await post("/setup/plex/test", { url: plexSection.querySelector(".url").value });
+      const { ok, data } = await post("/settings/plex/test", { url: plexSection.querySelector(".url").value });
       if (!ok) { say(result, "ERROR: " + data.error, true); return; }
 
       const existing = {};
@@ -611,7 +625,7 @@
         .map(i => [i.dataset.service, i.value.trim()]));
       const roles = {};
       document.querySelectorAll(".provider-select").forEach(sel => { roles[sel.dataset.role] = sel.value; });
-      const { ok, data } = await post("/setup/save", { services, plex: plexSettings, media_details: mediaDetails,
+      const { ok, data } = await post("/settings/save", { services, plex: plexSettings, media_details: mediaDetails,
                                                          move_to: moveTo, roles });
       if (!ok) { say(result, "ERROR: " + data.error, true); return; }
 
@@ -628,7 +642,7 @@
 
     const skipButton = document.getElementById("skip");
     if (skipButton) skipButton.addEventListener("click", async () => {
-      await post("/setup/skip");
+      await post("/settings/skip");
       location.href = "/";
     });
   
@@ -676,7 +690,7 @@
         status.className = "meta";
         const ticker = setInterval(() => { status.textContent = steps[step++ % steps.length]; }, 700);
         status.textContent = steps[0];
-        const { ok, data } = await post("/setup/probe-network");
+        const { ok, data } = await post("/settings/probe-network");
         clearInterval(ticker); probeNetworkButton.disabled = false;
         if (!ok) { status.className = "error"; status.textContent = "ERROR: " + data.error; return; }
         const groups = data.groups || [];
@@ -765,12 +779,12 @@
       let shown = 0;
       const append = lines => { for (const l of lines) log.textContent += l + "\n"; log.scrollTop = log.scrollHeight; };
 
-      const start = await post("/setup/get-ffmpeg");
+      const start = await post("/settings/get-ffmpeg");
       if (!start.ok) { append(["ERROR: " + start.data.error]); getFfmpeg.disabled = false; return; }
       if (start.data.message) { append([">> " + start.data.message]); statusEl.innerHTML = "<span>[OK] READY</span>"; return; }
 
       const poll = async () => {
-        const s = await (await fetch("/setup/get-ffmpeg/status?since=" + shown)).json();
+        const s = await (await fetch("/settings/get-ffmpeg/status?since=" + shown)).json();
         append(s.lines); shown += s.lines.length;
         if (s.running) return setTimeout(poll, 700);
         if (s.error) { append([">> " + s.error]); getFfmpeg.disabled = false; return; }
@@ -849,7 +863,7 @@
         hexIn.style.display = custom ? "" : "none";
         const off = !onBox.checked;
         modeSel.disabled = off; picker.disabled = off; hexIn.disabled = off;
-        applyBtn.textContent = off ? "▶ APPLY (TURN OFF LOCK)" : "▶ APPLY";
+        applyBtn.textContent = off ? "▶ RESET TO DEFAULT" : "▶ APPLY";
       }
 
       modeSel.value = {{ theme_lock.mode | tojson }};
@@ -860,7 +874,7 @@
       onBox.addEventListener("change", syncControls);
 
       async function saveTheme(payload) {
-        const { ok, data } = await post("/setup/theme", payload);
+        const { ok, data } = await post("/settings/theme", payload);
         return ok && data && data.ok;
       }
 
