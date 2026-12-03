@@ -20,7 +20,7 @@ from pathlib import Path
 import paths
 
 import libmanager
-from mediatools import (file_entry, find_strays, folder_key, title_key,
+from mediatools import (arr_file_summary, arr_ids, file_entry, find_strays, folder_key, title_key,
                         unmapped_reason, valid_media_results, video_files)
 from netpaths import translate
 from safejson import read_json, write_json
@@ -78,10 +78,12 @@ def run_tv_scan(settings, progress=print, role="tv", app="Sonarr"):
         info = {"title": show.get("title", "?"), "year": show.get("year")}
         folder = translate(show.get("path", ""), path_map)
         shows_by_title.setdefault(title_key(info["title"]), []).append(
-            {**info, "folder": str(folder) if folder else show.get("path", "")})
+            {**info, "ids": arr_ids(show), "arr_file": arr_file_summary(show), "app_id": show.get("id"), "folder": str(folder) if folder else show.get("path", "")})
 
         if folder is None:
-            unmapped.append({**info, "server_path": show.get("path", ""),
+            unmapped.append({**info, "app_id": show.get("id"), "ids": arr_ids(show),
+                             "has_file": bool((show.get("statistics") or {}).get("episodeFileCount")),
+                             "server_path": show.get("path", ""),
                              "reason": unmapped_reason(show.get("path", ""), path_map)})
             continue
         show_folders.add(folder_key(folder))
@@ -123,6 +125,8 @@ def run_tv_scan(settings, progress=print, role="tv", app="Sonarr"):
                 **info,
                 "episode": code,
                 "folder": str(folder),
+                "app_id": show.get("id"),
+                "ids": arr_ids(show),
                 "has_tracked": any(e["tracked"] for e in entries),
                 "files": entries,
             })

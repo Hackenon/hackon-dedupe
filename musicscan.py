@@ -17,11 +17,12 @@ Stage 1 (library cleanup + byte-identical). "Same song, different bitrate/
 format" matching needs acoustic fingerprinting and is a later, separate piece.
 """
 
+import re
 from datetime import datetime
 import paths
 
 import libmanager
-from mediatools import (AUDIO_TYPES, audio_file_entry, audio_files, find_strays,
+from mediatools import (AUDIO_TYPES, arr_ids, audio_file_entry, audio_files, find_strays,
                         folder_key, title_key, unmapped_reason, valid_media_results)
 from netpaths import translate
 from safejson import read_json, write_json
@@ -30,6 +31,29 @@ MUSIC_RESULTS_FILE = paths.user_data("music_results.json")
 
 MUSIC_COUNTS = ("tracks", "with_extra_files", "extra_files", "extra_bytes",
                 "strays", "missing_folders", "unmapped")
+
+
+# " - Copy", " - Copy (2)", " (2)", "_copy" ... the endings Windows and people add to a copy.
+_COPY_SUFFIX = re.compile(
+    r"(?:[\s_-]*\(?copy\)?)?(?:[\s_-]*\(\d+\))?(?:[\s_-]*\(?copy\)?)?$", re.IGNORECASE)
+
+
+def duplicate_key(name):
+    """A file name with its extension and any "- Copy (2)" ending removed, so that
+    `song.mp3`, `song - Copy.mp3` and `song - Copy (2).mp3` compare equal."""
+    stem = name.rsplit(".", 1)[0] if "." in name else name
+    return _COPY_SUFFIX.sub("", stem).strip().lower()
+
+
+def related_tracked(untracked_entries, tracked_entries):
+    """Of Lidarr's tracked files in a folder, keep only those an untracked file looks
+    like a copy of: the same size (byte-identical) or the same name apart from a
+    copy ending. A flat artist folder can hold hundreds of tracked files, and
+    showing all of them would bury the few real duplicates."""
+    sizes = {e["size"] for e in untracked_entries}
+    names = {duplicate_key(e["name"]) for e in untracked_entries}
+    return [e for e in tracked_entries
+            if e["size"] in sizes or duplicate_key(e["name"]) in names]
 
 
 def run_music_scan(settings, progress=print):
@@ -51,7 +75,7 @@ def run_music_scan(settings, progress=print):
             progress(f"Checked {number} of {len(artists)} artist folders")
 
         name = artist.get("artistName") or artist.get("title") or "?"
-        info = {"title": name}
+        info = {"title": name, "ids": arr_ids(artist)}
         folder = translate(artist.get("path", ""), path_map)
         artists_by_title.setdefault(title_key(name), []).append(
             {**info, "folder": str(folder) if folder else artist.get("path", "")})
@@ -91,17 +115,24 @@ def run_music_scan(settings, progress=print):
             album_files = by_album[albumfolder]
             if all(folder_key(f) in tracked for f in album_files):
                 continue
-            entries = [
+            extra = [audio_file_entry(f, albumfolder) for f in sorted(album_files) if folder_key(f) not in tracked]
+            kept = [
                 audio_file_entry(f, albumfolder, tracked=True, app_file=tracked[folder_key(f)], app_name="Lidarr")
                 for f in album_files if folder_key(f) in tracked
             ]
-            entries += [audio_file_entry(f, albumfolder) for f in sorted(album_files) if folder_key(f) not in tracked]
             album_name = albumfolder.name if folder_key(albumfolder) != folder_key(folder) else ""
+            # Show only the tracked files the extras duplicate, not the whole folder.
+            # (An album folder is small, so with no match it still shows its tracks;
+            # a flat artist folder can hold hundreds, so it shows just the matches.)
+            related = related_tracked(extra, kept)
+            if not related and album_name:
+                related = kept
+            entries = related + extra
             groups.append({
                 **info,
                 "album": album_name,
                 "folder": str(albumfolder),
-                "has_tracked": any(e["tracked"] for e in entries),
+                "has_tracked": bool(kept),
                 "files": entries,
             })
 

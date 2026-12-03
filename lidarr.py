@@ -54,7 +54,13 @@ def call(url, api_key, endpoint, body=None):
             raise arr.ArrError(f"{APP} rejected the API key") from None
         if error.code == 404:
             raise arr.ArrError(f"That address answered, but it doesn't look like {APP}") from None
-        raise arr.ArrError(f"{APP} answered with error {error.code}") from None
+        detail = ""
+        try:  # Servarr apps explain a 400 in the response body
+            detail = error.read().decode("utf-8", "replace").strip()[:300]
+        except Exception:
+            pass
+        suffix = f": {detail}" if detail else ""
+        raise arr.ArrError(f"{APP} answered with error {error.code}{suffix}") from None
     except urllib.error.URLError as error:
         raise arr.ArrError(f"Can't reach {url} ({error.reason})") from None
     except (TimeoutError, OSError):

@@ -47,11 +47,23 @@ same title in several files, byte-identical files, and (movies) several videos i
 choose what to keep. When a media server is connected, one-click **library-folder shortcuts** let
 you scan a Plex or Jellyfin library folder without typing a path.
 - **Extra copies** — other video files in a tracked folder. The tracked file starts as KEEP.
+- **Not checked** — movies/shows whose folder in Radarr/Sonarr is outside every mapped root folder
+  (usually an old location). Each row shows whether the app says it has a file, and any matching
+  folder found in your library folders (even an empty one). **REGISTER...** lets you pick the folder
+  where the files really are; the app points Radarr/Sonarr at it, rescans, and reports **[VERIFIED]**
+  when a file there is tracked. No files move. **REMOVE ENTRY** removes the stale entry from
+  Radarr/Sonarr (files are never deleted, but its history and settings for it are lost, and UNDO can't
+  bring it back; add it again in Radarr/Sonarr if needed). **SEARCH FOR DOWNLOAD** asks Radarr/Sonarr to
+  search its indexers for a release, waits, and reports whether anything went into its download
+  queue. A download goes into the folder the app has for the title, so use REGISTER first if the files
+  already exist elsewhere. All three need a scan made with this version.
 - **Stray folders / loose files** — folders or files that belong to no movie/episode. Each shows
   where it is (**AT:** its full path) and, when known, where Radarr/Sonarr keeps the real copy, so
   you can decide what to do. Tick to move.
-- **Empty folders** — their own section, listing folders with no video. Completely empty ones are
-  pre-ticked; folders that still hold files (posters, `.nfo`) are shown and left unticked.
+- **Empty folders** — their own section, listing folders with no video. Folders that match a movie or
+  show in Radarr/Sonarr show the match with a **SEARCH FOR DOWNLOAD** button (same search as under Not
+  checked; the download goes to the folder the app has for that title, which may not be this one).
+  Completely empty ones are pre-ticked; folders that still hold files (posters, `.nfo`) are shown and left unticked.
   **DELETE SELECTED PERMANENTLY** removes the ticked ones (**THIS HAS NO UNDO**).
 - **Two move options** — **MOVE → DEFAULT** sends ticked items to the per-app default move folder
   (set in **Settings > Options**; when it's blank they go to a `_review` folder inside each root, with
@@ -63,6 +75,19 @@ you scan a Plex or Jellyfin library folder without typing a path.
   this way is flagged **"likely identical -- not fully verified"**, with a **VERIFY (FULL HASH)**
   button that reads the whole files to confirm (or shows which ones actually differ). It streams to
   the scan theater and shows a time estimate.
+- **SWAP** — replaces the file Radarr/Sonarr tracks with a better copy and makes the app register it.
+  Press **SWAP** beside an untracked extra copy, or beside a **stray folder or loose file** that
+  matched a movie or show. The tracked file moves to `_review`, the chosen file goes where the app
+  expects it (the tracked file's folder; for a TV episode with nothing tracked, the show's Season
+  folder), and Radarr/Sonarr rescans just that movie or show. The app then asks it what it tracks and
+  reports **[VERIFIED]** when it lists the new file and no longer the old one, or `!!` with what's
+  wrong. A stray folder must hold exactly one video (the rest of the folder is left where it is), and
+  a TV file needs an episode number in its name (like S01E02). A "title only" match asks you to check
+  it first. **FIND MATCH** (shown on strays with no match, or only a weak one) opens a search box
+  pre-filled from the file name: edit it, press Enter, and pick which title in your library the file
+  is (with its IMDb/TMDb/TVDb ids, whether the app already tracks a file, and where it lives). You then
+  confirm and the swap runs as above. Titles the app knows but your library lacks are listed but can't
+  be picked: add them in Radarr/Sonarr first. **UNDO LAST MOVE** puts both files back. Needs a scan made with this version.
 - **Tracked-file warning** — if you tick a file Radarr/Sonarr still tracks, you're warned, because
   moving it may make them re-download it.
 
@@ -123,6 +148,16 @@ addresses and your Windows username are removed; file/folder names are not). Fro
   without it.
 - **App won't start / "port in use"** — another copy is running; close it, or it's logged as a
   start-up error.
+- **"answered with error 400 ... Bad Request - Invalid Hostname"** (Radarr, Sonarr, Lidarr and the
+  other \*arr apps) — the app's **Allowed Hosts** setting is refusing the address you typed. Newer
+  versions of these apps ask you to fill in a host list. Open the app's **Settings > General** and
+  either leave **Allowed Hosts** empty (allow all) or add the address you use here, for example
+  `192.168.0.100, localhost` plus the server's name if you open it by name. Save, restart that app,
+  then press **TEST CONNECTION** again. The API key and sign-in are not the problem when you see this
+  page.
+- **"SERVER WANTS A SIGN-IN" after GRAB KEY FROM SERVER** — newer \*arr apps always require a sign-in,
+  so the key can't be read automatically. Copy the API key from the app's **Settings > General >
+  Security** and paste it in instead. HackOn only uses the API key, never your username or password.
 
 ## Your data
 Everything stays on your computer. Settings and results are local files; API keys and the Plex

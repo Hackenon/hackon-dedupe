@@ -17,7 +17,7 @@ from pathlib import Path
 import paths
 
 import libmanager
-from mediatools import (file_entry, find_strays, folder_key, same_path, title_key,
+from mediatools import (arr_file_summary, arr_ids, file_entry, find_strays, folder_key, same_path, title_key,
                         unmapped_reason, valid_media_results, video_files)
 from netpaths import translate
 from safejson import read_json, write_json
@@ -51,10 +51,11 @@ def run_movie_scan(settings, progress=print, role="movies", app="Radarr"):
         info = {"title": movie.get("title", "?"), "year": movie.get("year")}
         folder = translate(movie.get("path", ""), path_map)
         movies_by_title.setdefault(title_key(info["title"]), []).append(
-            {**info, "folder": str(folder) if folder else movie.get("path", "")})
+            {**info, "ids": arr_ids(movie), "arr_file": arr_file_summary(movie), "app_id": movie.get("id"), "folder": str(folder) if folder else movie.get("path", "")})
 
         if folder is None:
-            unmapped.append({**info, "server_path": movie.get("path", ""),
+            unmapped.append({**info, "app_id": movie.get("id"), "ids": arr_ids(movie),
+                             "has_file": bool(movie.get("hasFile")), "server_path": movie.get("path", ""),
                              "reason": unmapped_reason(movie.get("path", ""), path_map)})
             continue
         movie_folders.add(folder_key(folder))
@@ -77,6 +78,8 @@ def run_movie_scan(settings, progress=print, role="movies", app="Radarr"):
         groups.append({
             **info,
             "folder": str(folder),
+            "app_id": movie.get("id"),
+            "ids": arr_ids(movie),
             "has_tracked": bool(radarr_file),
             "files": entries,
         })

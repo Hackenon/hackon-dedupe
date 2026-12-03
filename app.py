@@ -58,12 +58,13 @@ import jellyfin
 import exact
 import perf
 import vault
-from mediatools import folder_contents, folder_key, video_files
+from mediatools import (arr_ids, folder_contents, folder_key, id_index, same_path, search_library,
+                        video_files)
 from netpaths import network_host, network_prefix, swap_host, this_computer_address, to_server_path, translate
 from mover import files_to_move, load_moves, move_extras, undo_last
 import mediamover
 from moviescan import load_movie_results, run_movie_scan, save_movie_results
-from tvscan import load_tv_results, run_tv_scan, save_tv_results
+from tvscan import episode_code, load_tv_results, run_tv_scan, save_tv_results
 from whisparrscan import load_whisparr_results, run_whisparr_scan, save_whisparr_results
 from musicscan import load_music_results, run_music_scan, save_music_results
 from comicscan import load_comic_results, run_comic_scan, save_comic_results
@@ -924,13 +925,13 @@ def media_play_stray_unplayable(kind, index):
 MEDIA_PAGES = {
     "movies": {
         "service": "radarr", "role": "movies", "library_type": "Movies", "app": "Radarr", "heading": "MOVIES", "things": "movie",
-        "one_thing": "movie", "group_label": "movies", "count_key": "movies",
+        "one_thing": "movie", "group_label": "movies", "count_key": "movies", "can_swap": True,
         "scan_url": "/movies/scan", "load": load_movie_results, "save": save_movie_results,
         "scan": lambda settings, progress: save_movie_results(with_details(run_movie_scan(settings, progress), progress)),
     },
     "tv": {
         "service": "sonarr", "role": "tv", "library_type": "TV", "app": "Sonarr", "heading": "TV SHOWS", "things": "TV show",
-        "one_thing": "episode", "group_label": "episodes", "count_key": "shows",
+        "one_thing": "episode", "group_label": "episodes", "count_key": "shows", "can_swap": True,
         "scan_url": "/tv/scan", "load": load_tv_results, "save": save_tv_results,
         "scan": lambda settings, progress: save_tv_results(with_details(run_tv_scan(settings, progress), progress)),
     },
@@ -944,6 +945,7 @@ MEDIA_PAGES = {
     "music": {
         "service": "lidarr", "role": "music", "library_type": "Music", "app": "Lidarr",
         "heading": "MUSIC", "things": "track", "one_thing": "track",
+        "count_label": "TRACKS",
         "group_label": "tracks", "count_key": "tracks",
         "col_res": "BITRATE", "col_codec": "FORMAT", "file_label": "AUDIO FILES",
         "scan_url": "/music/scan", "load": load_music_results, "save": save_music_results,
@@ -1094,7 +1096,10 @@ def empty_stray_folders(kind):
         # Must still exist, and sit directly inside one of the mapped root folders.
         if not path.is_dir() or folder_key(path.parent) not in roots:
             continue
-        folders.append({"name": stray["name"], "path": str(path), **folder_contents(path)})
+        suggestion = stray.get("suggestion") or {}
+        match = ({"app_id": suggestion["app_id"], "title": suggestion.get("title", ""), "year": suggestion.get("year"),
+                  "folder": suggestion.get("folder", "")} if suggestion.get("app_id") else None)
+        folders.append({"name": stray["name"], "path": str(path), "match": match, **folder_contents(path)})
     return folders
 
 
@@ -1310,8 +1315,21 @@ def start_folder_scan(kind):
     if not folder or not Path(folder).is_dir():
         return {"error": f"Not a folder: {folder}"}, 400
     page = MEDIA_PAGES[kind]
-    run_in_background(lambda progress: page["save"](
-        with_details(run_folder_scan(folder, kind, progress, FingerprintCache()), progress)))
+
+    def work(progress):
+        library = None
+        if kind in ("movies", "tv"):
+            settings = load_settings()
+            try:   # identify files against Radarr/Sonarr when one is connected
+                items = (libmanager.movies if kind == "movies" else libmanager.series)(settings, page["role"])
+                library = id_index(items)
+                progress(f"Read {len(items)} titles from {page['app']} to identify files")
+            except Exception as error:
+                progress(f"Files won't be identified ({page['app']} not available: {error})")
+        page["save"](with_details(
+            run_folder_scan(folder, kind, progress, FingerprintCache(), library), progress))
+
+    run_in_background(work)
     return {"ok": True}
 
 
@@ -1461,6 +1479,227 @@ def media_move(kind):
     return {"moved": count, "notes": notes}
 
 
+@app.post("/<kind>/swap/<int:group_id>/<int:index>")
+def media_swap(kind, group_id, index):
+    """SWAP: the app tracks one copy but the untracked file at `index` is the one
+    to keep. The tracked file goes to _review, the chosen file takes its place in
+    the tracked file's folder, then Radarr/Sonarr rescans so it imports the new
+    file. One undo batch puts both back."""
+    if kind not in MEDIA_PAGES or not MEDIA_PAGES[kind].get("can_swap"):
+        abort(404)
+    page = MEDIA_PAGES[kind]
+    settings = load_settings()
+    results = page["load"]()
+    if not results or results.get("mode") == "folder":
+        return {"error": "Scan with Radarr/Sonarr connected first"}, 400
+    roots = media_roots(results, settings, page["service"])
+    plan, error = mediamover.plan_swap(results, group_id, index, roots)
+    if error:
+        return {"error": error}, 400
+    group = results["groups"][mediamover._group_pos(results, group_id)]
+    # Sonarr matches files to episodes by name, so a file with no episode code takes the tracked file's name.
+    rename = (kind == "tv" and group.get("episode") not in (None, "?")
+              and not episode_code(Path(plan["new_path"]).name))
+    try:
+        target, notes = mediamover.apply_swap(results, settings, page["service"], plan, rename)
+    except OSError as error:
+        return {"error": f"Couldn't move the files ({error}). Nothing was changed or it was undone"}, 500
+    page["save"](results)
+    notes = [f"SWAPPED: {Path(plan['old_path']).name} -> _REVIEW // {target.name} IS NOW IN ITS PLACE"] + notes
+    notes += swap_finish(kind, settings, plan.get("app_id"), target, plan["old_path"])
+    return {"swapped": True, "notes": notes}
+
+
+@app.post("/<kind>/match-search")
+def media_match_search(kind):
+    """Search Radarr/Sonarr for a title typed by the user, to match a stray to."""
+    if kind not in MEDIA_PAGES or not MEDIA_PAGES[kind].get("can_swap"):
+        abort(404)
+    page = MEDIA_PAGES[kind]
+    settings = load_settings()
+    term = str((request.json or {}).get("term", "")).strip()
+    if not term:
+        return {"error": "Type a title to search for"}, 400
+    try:
+        items = (libmanager.movies if kind == "movies" else libmanager.series)(settings, page["role"])
+    except (arr.ArrError, libmanager.NotSupported) as error:
+        return {"error": f"Couldn't search {page['app']}: {error}"}, 502
+    path_map = (libmanager.config(settings, page["role"]) or {}).get("path_map", {})
+    results = []
+    for entry in search_library(items, term):
+        folder = translate(entry.get("path", ""), path_map)
+        has_file = bool(entry.get("hasFile")) if kind == "movies" else bool(
+            (entry.get("statistics") or {}).get("episodeFileCount"))
+        results.append({"app_id": entry.get("id"), "title": entry.get("title", "?"), "year": entry.get("year"),
+                        "ids": arr_ids(entry), "folder": str(folder) if folder else entry.get("path", ""),
+                        "has_file": has_file})
+    others = []
+    try:   # the app's own search: finds titles that aren't in the library yet
+        for entry in libmanager.lookup(settings, page["role"], term):
+            if not entry.get("id") and len(others) < 6:
+                others.append({"title": entry.get("title", "?"), "year": entry.get("year"), "ids": arr_ids(entry)})
+    except (arr.ArrError, libmanager.NotSupported):
+        pass
+    return {"results": results, "not_in_library": others}
+
+
+@app.post("/<kind>/stray-swap")
+def media_stray_swap(kind):
+    """SWAP for a stray folder or loose file that matched a movie/show: the file
+    the app tracks goes to _review, the stray's video goes where the app expects
+    it, then the app rescans and we check it registered the new file and dropped
+    the old one."""
+    if kind not in MEDIA_PAGES or not MEDIA_PAGES[kind].get("can_swap"):
+        abort(404)
+    page = MEDIA_PAGES[kind]
+    settings = load_settings()
+    results = page["load"]()
+    if not results or results.get("mode") == "folder":
+        return {"error": "Scan with Radarr/Sonarr connected first"}, 400
+    path = str((request.json or {}).get("path", ""))
+    stray = next((s for s in results.get("strays", []) if s["path"] == path), None)
+    if stray is None:
+        return {"error": "That stray is no longer in the results"}, 404
+    chosen = (request.json or {}).get("app_id")
+    if chosen is not None:   # the user picked the match in the search dialog
+        try:
+            entry = libmanager.item(settings, page["role"], chosen)
+        except (arr.ArrError, libmanager.NotSupported) as error:
+            return {"error": f"Couldn't read that {page['app']} entry: {error}"}, 502
+        path_map = (libmanager.config(settings, page["role"]) or {}).get("path_map", {})
+        folder = translate(entry.get("path", ""), path_map)
+        if folder is None:
+            return {"error": f"{page['app']} keeps that in a folder not mapped in Settings"}, 400
+        stray["suggestion"] = {"title": entry.get("title", "?"), "year": entry.get("year"), "ids": arr_ids(entry),
+                               "app_id": entry.get("id"), "folder": str(folder), "confidence": "chosen by you"}
+    app_id = (stray.get("suggestion") or {}).get("app_id")
+    if app_id is None:
+        return {"error": "No match to swap into. Scan again so the match includes its app id"}, 400
+    try:
+        tracked = libmanager.tracked_records(settings, page["role"], app_id)
+    except (arr.ArrError, libmanager.NotSupported) as error:
+        return {"error": f"Couldn't ask {page['app']} what it tracks: {error}"}, 502
+    roots = media_roots(results, settings, page["service"])
+    plan, error = mediamover.plan_stray_swap(stray, tracked, roots, kind)
+    if error:
+        return {"error": error}, 400
+    try:
+        target, notes = mediamover.apply_stray_swap(results, settings, page["service"], plan)
+    except OSError as error:
+        return {"error": f"Couldn't move the files ({error}). Check the folders, then press UNDO LAST MOVE if anything moved"}, 500
+    page["save"](results)
+    out = f"{Path(plan['old_path']).name} -> _REVIEW // " if plan["old_path"] else "NOTHING TRACKED TO SWAP OUT // "
+    notes = [f"SWAPPED: {out}{target.name} IS NOW IN {plan['dest_dir']}"] + notes
+    notes += swap_finish(kind, settings, app_id, target, plan["old_path"])
+    return {"swapped": True, "notes": notes}
+
+
+def _unmapped_entry(results, app_id):
+    """The NOT CHECKED entry with this app id, or None. Only those can be fixed here."""
+    return next((u for u in (results or {}).get("unmapped", []) if u.get("app_id") == app_id), None)
+
+
+def _drop_unmapped(results, entry, page):
+    results["unmapped"].remove(entry)
+    counts = results.get("counts", {})
+    counts["unmapped"] = max(0, counts.get("unmapped", 1) - 1)
+    return counts
+
+
+@app.post("/<kind>/unmapped-remove")
+def media_unmapped_remove(kind):
+    """Remove a NOT CHECKED movie/show from Radarr/Sonarr. Files are never deleted."""
+    if kind not in MEDIA_PAGES or not MEDIA_PAGES[kind].get("can_swap"):
+        abort(404)
+    page = MEDIA_PAGES[kind]
+    settings = load_settings()
+    results = page["load"]()
+    app_id = (request.json or {}).get("app_id")
+    entry = _unmapped_entry(results, app_id) if app_id is not None else None
+    if entry is None:
+        return {"error": "That entry isn't in the NOT CHECKED list. Scan again"}, 404
+    try:
+        libmanager.remove_item(settings, page["role"], app_id)
+    except (arr.ArrError, libmanager.NotSupported) as error:
+        return {"error": f"Couldn't remove it from {page['app']}: {error}"}, 502
+    _drop_unmapped(results, entry, page)
+    results["counts"][page["count_key"]] = max(0, results["counts"].get(page["count_key"], 1) - 1)
+    page["save"](results)
+    return {"notes": [f"REMOVED {entry['title'].upper()} FROM {page['app'].upper()}. NO FILES WERE TOUCHED"]}
+
+
+@app.post("/<kind>/unmapped-register")
+def media_unmapped_register(kind):
+    """Point a NOT CHECKED movie/show at the folder where its files really are,
+    rescan, and check the app now tracks a file there. No files move."""
+    if kind not in MEDIA_PAGES or not MEDIA_PAGES[kind].get("can_swap"):
+        abort(404)
+    page = MEDIA_PAGES[kind]
+    settings = load_settings()
+    results = page["load"]()
+    data = request.json or {}
+    app_id, folder = data.get("app_id"), Path(str(data.get("folder", "")))
+    entry = _unmapped_entry(results, app_id) if app_id is not None else None
+    if entry is None:
+        return {"error": "That entry isn't in the NOT CHECKED list. Scan again"}, 404
+    roots = media_roots(results, settings, page["service"])
+    if not folder.is_dir() or mediamover.root_for(folder, roots) is None:
+        return {"error": "Pick a folder inside one of the mapped library folders"}, 400
+    if not video_files(folder):
+        return {"error": "There are no video files in that folder"}, 400
+    path_map = (libmanager.config(settings, page["role"]) or {}).get("path_map", {})
+    server_path = to_server_path(folder, path_map)
+    if not server_path:
+        return {"error": "That folder has no matching path in the app's settings"}, 400
+    app_name = page["app"].upper()
+    try:
+        libmanager.set_path(settings, page["role"], app_id, server_path)
+        note, finished = libmanager.rescan_wait(settings, page["role"], app_id)
+        records = libmanager.tracked_records(settings, page["role"], app_id)
+    except (arr.ArrError, libmanager.NotSupported) as error:
+        return {"error": f"{page['app']} said: {error}. Check the entry in {page['app']}"}, 502
+    notes = [f"{app_name} NOW LOOKS FOR {entry['title'].upper()} IN {server_path}", note]
+    base = folder_key(folder)
+    tracked = [r for r in records if r["local"] is not None and folder_key(r["local"]).startswith(base + "/")]
+    if tracked:
+        notes.append(f"[VERIFIED] {app_name} NOW TRACKS {tracked[0]['name']}")
+    else:
+        notes.append(f"!! {app_name} DOES NOT TRACK A FILE THERE YET. "
+                     + ("ITS RESCAN HAD NOT FINISHED. " if not finished else "") + f"CHECK THE MOVIE IN {app_name}")
+    _drop_unmapped(results, entry, page)
+    page["save"](results)
+    return {"notes": notes + media_server_notes(kind, settings)}
+
+
+@app.post("/<kind>/unmapped-search")
+def media_unmapped_search(kind):
+    """Ask Radarr/Sonarr to search its indexers for a release of a NOT CHECKED title."""
+    if kind not in MEDIA_PAGES or not MEDIA_PAGES[kind].get("can_swap"):
+        abort(404)
+    page = MEDIA_PAGES[kind]
+    settings = load_settings()
+    results = page["load"]()
+    app_id = (request.json or {}).get("app_id")
+    known = app_id is not None and (_unmapped_entry(results, app_id) is not None or any(
+        (s.get("suggestion") or {}).get("app_id") == app_id for s in (results or {}).get("strays", [])))
+    if not known:
+        return {"error": "That title isn't in the scan results. Scan again"}, 404
+    app_name = page["app"].upper()
+    try:
+        note, finished = libmanager.search_wait(settings, page["role"], app_id)
+        queued = libmanager.queued_titles(settings, page["role"], app_id)
+    except (arr.ArrError, libmanager.NotSupported) as error:
+        return {"error": f"{page['app']} said: {error}"}, 502
+    notes = [note]
+    if queued:
+        notes.append(f"[GRABBED] {len(queued)} RELEASE(S) IN {app_name}'S QUEUE: " + "; ".join(queued[:3]))
+    elif finished:
+        notes.append(f"NOTHING WAS GRABBED. {app_name} FOUND NO RELEASE IT WOULD ACCEPT (CHECK ITS INDEXERS, QUALITY PROFILE AND ACTIVITY > HISTORY)")
+    else:
+        notes.append(f"NOTHING IN THE QUEUE YET. CHECK {app_name}'S ACTIVITY PAGE")
+    return {"notes": notes}
+
+
 @app.post("/<kind>/undo")
 def media_undo(kind):
     if kind not in MEDIA_PAGES:
@@ -1526,17 +1765,26 @@ def verify_group(kind, group_id):
     return {"ok": True}
 
 
-def media_rescans(kind, settings):
-    """Ask Radarr/Sonarr and Plex to rescan after a move or undo."""
+def media_rescans(kind, settings, item_id=None):
+    """Ask Radarr/Sonarr and Plex to rescan after a move or undo. `item_id` limits
+    the Radarr/Sonarr rescan to one movie or series (used by SWAP)."""
     page = MEDIA_PAGES[kind]
     role = page["role"]
     notes = []
     try:
-        note = libmanager.rescan(settings, role)
+        note = libmanager.rescan(settings, role, item_id)
         if note:
             notes.append(note)
     except (arr.ArrError, libmanager.NotSupported) as error:
         notes.append(f"COULDN'T ASK {libmanager.display_name(settings, role).upper()} TO RESCAN: {error}")
+    return notes + media_server_notes(kind, settings)
+
+
+def media_server_notes(kind, settings):
+    """Ask Plex/Jellyfin to rescan after a move. Returns notes for the page."""
+    page = MEDIA_PAGES[kind]
+    role = page["role"]
+    notes = []
     library = page["library_type"]
     if role not in ("adult", "comics") and mediaserver.rescan_after_move(settings):
         try:
@@ -1546,6 +1794,38 @@ def media_rescans(kind, settings):
         except (plex.PlexError, jellyfin.JellyfinError) as error:
             notes.append(f"COULDN'T ASK {mediaserver.provider_type(settings).upper()} TO RESCAN: {error}")
     return notes
+
+
+def swap_finish(kind, settings, item_id, expected, gone):
+    """After a SWAP: rescan the movie/show, wait, and check what the app now tracks.
+
+    `expected` is the file that should now be registered; `gone` is the one moved
+    out (or None). Returns notes: [VERIFIED] when the app tracks the new file and
+    no longer the old one, otherwise !! with what is wrong."""
+    page = MEDIA_PAGES[kind]
+    role, app = page["role"], page["app"].upper()
+    notes = []
+    if item_id is None:
+        notes.append(f"!! COULDN'T CHECK {app}: THIS SCAN HAS NO ID FOR IT. SCAN AGAIN")
+        notes += media_rescans(kind, settings)
+        return notes
+    try:
+        note, finished = libmanager.rescan_wait(settings, role, item_id)
+        notes.append(note)
+        records = libmanager.tracked_records(settings, role, item_id)
+    except (arr.ArrError, libmanager.NotSupported) as error:
+        return notes + [f"!! COULDN'T CHECK {app}: {error}"] + media_server_notes(kind, settings)
+    tracks_new = any(r["local"] is not None and same_path(r["local"], expected) for r in records)
+    tracks_old = bool(gone) and any(r["local"] is not None and same_path(r["local"], gone) for r in records)
+    if tracks_new and not tracks_old:
+        notes.append(f"[VERIFIED] {app} NOW TRACKS {Path(expected).name}" + (" AND NO LONGER THE OLD FILE" if gone else ""))
+    else:
+        if not tracks_new:
+            notes.append(f"!! {app} DOES NOT TRACK {Path(expected).name} YET. "
+                         + ("ITS RESCAN HAD NOT FINISHED. CHECK " + app if not finished else "CHECK IT IN " + app + " (INTERACTIVE/MANUAL IMPORT)"))
+        if tracks_old:
+            notes.append(f"!! {app} STILL LISTS THE OLD FILE")
+    return notes + media_server_notes(kind, settings)
 
 
 # ---------------------------------------------------------------- results page

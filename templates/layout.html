@@ -34,12 +34,12 @@
     }
     /* ---- Lidarr: indigo phosphor (the 4th colour) ---- */
     body.indigo {
-      --phos: #7c6fff;        /* indigo */
+      --phos: #8d80ff;        /* indigo */
       --rgb: 124, 111, 255;
-      --dim: #534aa6;
-      --dark: #1c1740;
+      --dim: #a090ff;
+      --dark: #2a255a;
       --bg: #0b0920;
-      --amber: #33ff66;       /* commands flip to green, like amber mode */
+      --amber: #ffcc66;       /* commands flip to amber/gold, like amber mode */
     }
     /* ---- Mylar3 (comics): soft lemon, the 5th colour (yellow, not amber) ---- */
     body.yellow {
@@ -341,6 +341,13 @@
     .folder-list .folder-item:hover, .folder-list .folder-item:focus { background: rgba(var(--rgb), .15); outline: none; }
     .folder-empty { color: var(--soft); padding: 6px; }
     .folder-error { color: var(--amber); margin: 0 0 8px; }
+    .match-bar { display: flex; gap: 8px; margin-bottom: 8px; }
+    .match-bar #match-term { flex: 1; }
+    .match-list .match-item { display: block; width: 100%; text-align: left; background: none; border: none; border-bottom: 1px solid var(--dim); color: var(--phos); font: inherit; padding: 6px; cursor: pointer; }
+    .match-list .match-item:hover, .match-list .match-item:focus { background: rgba(var(--rgb), .15); outline: none; }
+    .match-list .match-sub { color: var(--soft); font-size: 12px; display: block; word-break: break-all; }
+    .match-list .match-head { color: var(--soft); padding: 6px; font-size: 12px; }
+    .match-list .match-other { padding: 4px 6px; color: var(--soft); font-size: 12px; }
     .confirm-title { color: var(--phos); font-size: 13px; margin: 0 0 10px; }
     .confirm-title::before { content: "C:\\> "; }
     .confirm-msg { color: var(--phos); white-space: pre-wrap; margin: 0 0 16px; font-size: 13px; line-height: 1.35; }
@@ -675,6 +682,21 @@
       </div>
     </div>
   </div>
+  <div id="match-modal" class="confirm-modal" hidden>
+    <div class="confirm-box folder-box" role="dialog" aria-modal="true" aria-labelledby="match-title">
+      <p class="confirm-title" id="match-title">FIND WHAT THIS FILE IS</p>
+      <p class="meta" id="match-file"></p>
+      <div class="match-bar">
+        <input type="text" id="match-term" class="url" spellcheck="false" placeholder="type a title (and year), then press Enter">
+        <button id="match-search" type="button">[ SEARCH ]</button>
+      </div>
+      <div class="folder-list match-list" id="match-list"></div>
+      <p class="folder-error" id="match-error" hidden></p>
+      <div class="confirm-actions">
+        <button class="secondary" id="match-cancel" type="button">[ CANCEL ]</button>
+      </div>
+    </div>
+  </div>
   <div id="folder-modal" class="confirm-modal" hidden>
     <div class="confirm-box folder-box" role="dialog" aria-modal="true" aria-labelledby="folder-title">
       <p class="confirm-title" id="folder-title">CHOOSE A FOLDER ON THIS SERVER</p>
@@ -720,6 +742,88 @@
         cancel.addEventListener("click", onCancel);
         document.addEventListener("keydown", onKey);
         modal.addEventListener("mousedown", onBackdrop);
+      });
+    }
+    // Search Radarr/Sonarr for what a stray file is. Resolves to the chosen result
+    // (with app_id, title, year, ids, folder) or null. `kind` is "movies" or "tv".
+    function pickMatch(kind, fileName, startTerm) {
+      return new Promise(function (resolve) {
+        var modal = document.getElementById("match-modal");
+        var term = document.getElementById("match-term");
+        var list = document.getElementById("match-list");
+        var errorEl = document.getElementById("match-error");
+        var searchBtn = document.getElementById("match-search");
+        var cancel = document.getElementById("match-cancel");
+        document.getElementById("match-file").textContent = "// FILE: " + fileName;
+        function line(parts) {
+          return parts.map(function (p) { return p.replace(/[<>&]/g, ""); }).filter(Boolean).join(" / ");
+        }
+        function idText(ids) {
+          return Object.keys(ids || {}).map(function (k) { return k.toUpperCase() + " " + ids[k]; }).join("  ");
+        }
+        function render(data) {
+          list.innerHTML = "";
+          errorEl.hidden = !data.error;
+          if (data.error) { errorEl.textContent = data.error; return; }
+          var results = data.results || [];
+          var head = document.createElement("div");
+          head.className = "match-head";
+          head.textContent = results.length ? "// IN YOUR LIBRARY: PICK THE ONE THIS FILE IS" : "// NOTHING IN YOUR LIBRARY MATCHES. TRY OTHER WORDS.";
+          list.appendChild(head);
+          results.forEach(function (r) {
+            var b = document.createElement("button");
+            b.type = "button"; b.className = "match-item";
+            b.appendChild(document.createTextNode(r.title + (r.year ? " (" + r.year + ")" : "")));
+            var sub = document.createElement("span");
+            sub.className = "match-sub";
+            sub.textContent = line([idText(r.ids), r.has_file ? "HAS A TRACKED FILE" : "NO FILE TRACKED YET", r.folder]);
+            b.appendChild(sub);
+            b.addEventListener("click", function () { done(r); });
+            list.appendChild(b);
+          });
+          var others = data.not_in_library || [];
+          if (others.length) {
+            var h2 = document.createElement("div");
+            h2.className = "match-head";
+            h2.textContent = "// KNOWN TO THE APP BUT NOT IN YOUR LIBRARY (ADD IT THERE FIRST, THEN SEARCH AGAIN)";
+            list.appendChild(h2);
+            others.forEach(function (r) {
+              var d = document.createElement("div");
+              d.className = "match-other";
+              d.textContent = line([r.title + (r.year ? " (" + r.year + ")" : ""), idText(r.ids)]);
+              list.appendChild(d);
+            });
+          }
+        }
+        function search() {
+          var text = term.value.trim();
+          if (!text) return;
+          searchBtn.disabled = true; list.innerHTML = ""; errorEl.hidden = true;
+          var wait = document.createElement("div"); wait.className = "match-head"; wait.textContent = "SEARCHING...";
+          list.appendChild(wait);
+          fetch("/" + kind + "/match-search", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                body: JSON.stringify({ term: text }) })
+            .then(function (r) { return r.json(); }).then(render)
+            .catch(function () { list.innerHTML = ""; errorEl.hidden = false; errorEl.textContent = "Couldn\u0027t reach the server."; })
+            .then(function () { searchBtn.disabled = false; });
+        }
+        function done(result) {
+          modal.hidden = true;
+          searchBtn.removeEventListener("click", search); cancel.removeEventListener("click", onCancel);
+          term.removeEventListener("keydown", onTermKey); document.removeEventListener("keydown", onKey);
+          modal.removeEventListener("mousedown", onBackdrop);
+          resolve(result);
+        }
+        function onCancel() { done(null); }
+        function onTermKey(e) { if (e.key === "Enter") { e.preventDefault(); search(); } }
+        function onKey(e) { if (e.key === "Escape") done(null); }
+        function onBackdrop(e) { if (e.target === modal) done(null); }
+        searchBtn.addEventListener("click", search); cancel.addEventListener("click", onCancel);
+        term.addEventListener("keydown", onTermKey); document.addEventListener("keydown", onKey);
+        modal.addEventListener("mousedown", onBackdrop);
+        term.value = startTerm || ""; list.innerHTML = ""; errorEl.hidden = true;
+        modal.hidden = false; term.focus(); term.select();
+        if (term.value.trim()) search();
       });
     }
     // Server-side folder browser (works headless/remote; a native dialog would only

@@ -21,10 +21,15 @@ that. The app name ("Whisparr") flows into every call so on-screen messages
 name the right app.
 """
 
+import time
+from pathlib import Path
+from urllib.parse import quote
+
 import arr
 import lidarr
 import mylar
 import providers
+from netpaths import translate
 
 
 class NotSupported(Exception):
@@ -125,9 +130,131 @@ def comic_detail(settings, comic_id, role="comics"):
     raise NotSupported(f"{ptype or 'no comics manager'} isn't supported yet")
 
 
-def rescan(settings, role):
+def item(settings, role, item_id):
+    """One movie or show as the app describes it (Radarr movie / Sonarr series)."""
+    ptype, kind, cfg = _resolve(settings, role)
+    if kind != "arr":
+        raise NotSupported(f"{ptype or 'no manager'} can't look up items yet")
+    endpoint = "movie" if role == "movies" else "series"
+    return arr.call(cfg["url"], cfg["api_key"], f"{endpoint}/{int(item_id)}", _app_name(ptype, "Radarr"))
+
+
+def remove_item(settings, role, item_id):
+    """Remove a movie/show from Radarr/Sonarr WITHOUT deleting any files and without
+    adding an import exclusion, so it can be added back later."""
+    ptype, kind, cfg = _resolve(settings, role)
+    if kind != "arr":
+        raise NotSupported(f"{ptype or 'no manager'} can't remove items yet")
+    endpoint = "movie" if role == "movies" else "series"
+    arr.call(cfg["url"], cfg["api_key"],
+             f"{endpoint}/{int(item_id)}?deleteFiles=false&addImportExclusion=false",
+             _app_name(ptype, "Radarr"), method="DELETE")
+
+
+def set_path(settings, role, item_id, server_path):
+    """Point a movie/show at a different folder (as the app sees it) without moving files."""
+    ptype, kind, cfg = _resolve(settings, role)
+    if kind != "arr":
+        raise NotSupported(f"{ptype or 'no manager'} can't change a folder yet")
+    endpoint = "movie" if role == "movies" else "series"
+    name = _app_name(ptype, "Radarr")
+    entry = arr.call(cfg["url"], cfg["api_key"], f"{endpoint}/{int(item_id)}", name)
+    entry["path"] = server_path
+    arr.call(cfg["url"], cfg["api_key"], f"{endpoint}/{int(item_id)}?moveFiles=false", name,
+             body=entry, method="PUT")
+
+
+def search_wait(settings, role, item_id, timeout=90):
+    """Ask Radarr/Sonarr to search its indexers for a release of one movie/show and
+    wait for the search to finish. Returns (note, finished)."""
+    ptype, kind, cfg = _resolve(settings, role)
+    if kind != "arr":
+        raise NotSupported(f"{ptype or 'no manager'} can't search for downloads yet")
+    name = _app_name(ptype, "Radarr")
+    if role == "movies":
+        body = {"name": "MoviesSearch", "movieIds": [int(item_id)]}
+    else:
+        body = {"name": "SeriesSearch", "seriesId": int(item_id)}
+    job = arr.call(cfg["url"], cfg["api_key"], "command", name, body=body)
+    job = job.get("id") if isinstance(job, dict) else None
+    deadline = time.monotonic() + timeout
+    while job is not None and time.monotonic() < deadline:
+        state = arr.call(cfg["url"], cfg["api_key"], f"command/{job}", name)
+        status = (state.get("status") or "").lower() if isinstance(state, dict) else ""
+        if status == "completed":
+            return f"{name.upper()} FINISHED SEARCHING", True
+        if status in ("failed", "aborted", "cancelled"):
+            return f"{name.upper()}'S SEARCH {status.upper()}", False
+        time.sleep(1)
+    return f"{name.upper()} IS STILL SEARCHING", False
+
+
+def queued_titles(settings, role, item_id):
+    """The release titles in Radarr/Sonarr's download queue for one movie/show."""
+    ptype, kind, cfg = _resolve(settings, role)
+    if kind != "arr":
+        raise NotSupported(f"{ptype or 'no manager'} has no download queue to read")
+    param = "movieId" if role == "movies" else "seriesId"
+    rows = arr.call(cfg["url"], cfg["api_key"], f"queue/details?{param}={int(item_id)}", _app_name(ptype, "Radarr"))
+    return [row.get("title", "?") for row in rows] if isinstance(rows, list) else []
+
+
+def lookup(settings, role, term):
+    """Ask Radarr/Sonarr's own search for `term`. Titles already in the library come
+    back with an `id`; the rest don't and can't be swapped into yet."""
+    ptype, kind, cfg = _resolve(settings, role)
+    if kind != "arr":
+        raise NotSupported(f"{ptype or 'no manager'} can't search yet")
+    endpoint = "movie/lookup" if role == "movies" else "series/lookup"
+    return arr.call(cfg["url"], cfg["api_key"], f"{endpoint}?term={quote(term)}", _app_name(ptype, "Radarr"))
+
+
+def tracked_records(settings, role, item_id):
+    """The files Radarr/Sonarr tracks for one movie or show right now, as
+    [{"server_path": ..., "local": Path or None, "name": file name}, ...].
+    Asks the app live, so it reflects a rescan that just finished."""
+    ptype, kind, cfg = _resolve(settings, role)
+    if kind != "arr":
+        raise NotSupported(f"{ptype or 'no manager'} can't list tracked files yet")
+    name = _app_name(ptype, "Radarr")
+    if role == "movies":
+        movie = arr.call(cfg["url"], cfg["api_key"], f"movie/{int(item_id)}", name)
+        records = [movie["movieFile"]] if movie.get("hasFile") and movie.get("movieFile") else []
+    else:
+        records = arr.episode_files(cfg["url"], cfg["api_key"], item_id, name)
+    out = []
+    for record in records:
+        server_path = record.get("path", "")
+        local = translate(server_path, cfg.get("path_map", {}))
+        out.append({"server_path": server_path, "local": local,
+                    "name": Path(server_path.replace("\\", "/")).name})
+    return out
+
+
+def rescan_wait(settings, role, item_id=None, timeout=60):
+    """Rescan one movie/show (or everything when `item_id` is None) and wait for
+    the app to finish. Returns (note, finished)."""
+    ptype, kind, cfg = _resolve(settings, role)
+    if kind != "arr":
+        return rescan(settings, role, item_id), False
+    name = _app_name(ptype, "Radarr")
+    job = arr.rescan(cfg["url"], cfg["api_key"], name, None, item_id)
+    deadline = time.monotonic() + timeout
+    while job is not None and time.monotonic() < deadline:
+        state = arr.call(cfg["url"], cfg["api_key"], f"command/{job}", name)
+        status = (state.get("status") or "").lower() if isinstance(state, dict) else ""
+        if status == "completed":
+            return f"{name.upper()} FINISHED ITS RESCAN", True
+        if status in ("failed", "aborted", "cancelled"):
+            return f"{name.upper()}'S RESCAN {status.upper()}", False
+        time.sleep(1)
+    return f"{name.upper()} IS STILL RESCANNING", False
+
+
+def rescan(settings, role, item_id=None):
     """Ask the role's manager to rescan its folders. Returns a page note, or None
-    when the role isn't configured."""
+    when the role isn't configured. `item_id` (a Radarr movie id or Sonarr series
+    id) limits an *arr rescan to that one item."""
     ptype, kind, cfg = _resolve(settings, role)
     if not (ptype and isinstance(cfg, dict) and cfg.get("url") and cfg.get("api_key")):
         return None
@@ -138,8 +265,8 @@ def rescan(settings, role):
             # Match Whisparr's edition: V3 is Radarr-shaped, V2 Sonarr-shaped.
             command = "RescanSeries" if arr.edition(
                 arr.status(cfg["url"], cfg["api_key"], name).get("version")) == "v2" else "RescanMovie"
-        arr.rescan(cfg["url"], cfg["api_key"], name, command)
-        return f"{name.upper()} IS RESCANNING ITS FOLDERS"
+        arr.rescan(cfg["url"], cfg["api_key"], name, command, item_id)
+        return f"{name.upper()} IS RESCANNING " + ("THAT ITEM" if item_id is not None else "ITS FOLDERS")
     if kind == "lidarr":
         lidarr.rescan(cfg["url"], cfg["api_key"])
         return f"{name.upper()} IS RESCANNING ITS FOLDERS"
