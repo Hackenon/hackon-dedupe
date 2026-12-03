@@ -65,6 +65,14 @@ knows with what's actually in the folders: untracked extra copies (next to the f
 manager tracks), stray folders and loose files (with a suggested match), and missing
 folders. All read-only; trailers, samples and other extras are ignored.
 
+Fixing what it finds (all with undo, and each move is verified against the manager afterwards):
+
+- **IDENTIFIED AS** — every file shows what the manager knows it as (IMDb, TMDb, TVDb or MusicBrainz links), including in folder scans.
+- **SWAP** — when the tracked file is the worse copy, move it to `_review`, put the better stray in its place and make Radarr/Sonarr re-register it.
+- **FIND MATCH** — no suggested match? Search the manager from a dialog, confirm the result, and the file is moved and registered.
+- **Not checked** rows get **REGISTER**, **REMOVE ENTRY** and **SEARCH FOR DOWNLOAD**; matched empty folders get a search button too.
+- Music counts are tracks, and only the real duplicate tracks are listed.
+
 - **MOVIES** — Radarr (movies)
 - **TV** — Sonarr (TV episodes)
 - **ADULT** — Whisparr (adult scenes/movies; auto-detects the V2 or V3 edition)

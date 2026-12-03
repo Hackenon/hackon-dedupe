@@ -23,7 +23,8 @@ from datetime import datetime
 from pathlib import Path
 
 from exact import find_exact_duplicates, SAMPLE_THRESHOLD
-from mediatools import audio_files, details_from_name, parse_folder_name, title_key, video_files
+from mediatools import (audio_files, details_from_name, lookup_ids, parse_folder_name, title_key,
+                        video_files)
 from tvscan import EPISODE, episode_code
 
 REASON_LABELS = {"name": "same name", "identical": "identical files", "folder": "same movie folder"}
@@ -71,8 +72,11 @@ def name_details(path, root):
     return details_from_name(text)
 
 
-def run_folder_scan(folder, kind, progress=print, cache=None):
-    """Scan `folder` (movies or tv) for duplicates. Returns a results dictionary."""
+def run_folder_scan(folder, kind, progress=print, cache=None, library=None):
+    """Scan `folder` (movies or tv) for duplicates. Returns a results dictionary.
+
+    `library` is an index of the manager's movies/shows (mediatools.id_index); with it,
+    each file is matched to the title Radarr/Sonarr knows and gets its identifiers."""
     root = Path(folder)
     progress(f"Scanning {root}")
     lister = audio_files if kind == "music" else video_files
@@ -155,7 +159,7 @@ def run_folder_scan(folder, kind, progress=print, cache=None):
         files = []
         for i in indexes:
             path = videos[i]
-            files.append({
+            entry = {
                 "name": str(path.relative_to(root)),
                 "size": path.stat().st_size,
                 "tracked": False,
@@ -163,7 +167,14 @@ def run_folder_scan(folder, kind, progress=print, cache=None):
                 **name_details(path, root),
                 "length": "",
                 "details_from": "file name",
-            })
+            }
+            if library and kind in ("movies", "tv"):
+                key, _ = identity(path, root)
+                hit = lookup_ids(library, key[0], key[1] if kind == "movies" else None) if key else None
+                if hit and hit["ids"]:
+                    entry["ids"] = hit["ids"]
+                    entry["identified_as"] = hit["title"] + (f" ({hit['year']})" if hit.get("year") else "")
+            files.append(entry)
         files.sort(key=lambda f: f["name"].lower())
         groups.append({
             "title": display or first.stem,

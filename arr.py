@@ -34,10 +34,11 @@ def normalize_url(url):
     return url
 
 
-def call(url, api_key, endpoint, app="Radarr", body=None):
+def call(url, api_key, endpoint, app="Radarr", body=None, method=None):
     """Call one API endpoint and return the decoded JSON. `app` is only used in messages.
 
     With `body` (a dictionary) it's a POST sending that body as JSON; otherwise a GET.
+    `method` overrides that ("PUT" to edit, "DELETE" to remove).
     """
     url = normalize_url(url)
     if not url:
@@ -50,11 +51,12 @@ def call(url, api_key, endpoint, app="Radarr", body=None):
         headers={"X-Api-Key": api_key, "Accept": "application/json",
                  "Content-Type": "application/json"},
         data=json.dumps(body).encode("utf-8") if body is not None else None,
-        method="POST" if body is not None else "GET",
+        method=method or ("POST" if body is not None else "GET"),
     )
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-            return json.loads(response.read().decode("utf-8"))
+            raw = response.read().decode("utf-8")
+            return json.loads(raw) if raw.strip() else {}
     except urllib.error.HTTPError as error:
         if error.code == 401:
             raise ArrError(f"{app} rejected the API key") from None
@@ -123,11 +125,19 @@ def edition(version):
 RESCAN_COMMANDS = {"Radarr": "RescanMovie", "Sonarr": "RescanSeries"}
 
 
-def rescan(url, api_key, app, command=None):
-    """Ask the app to rescan all its folders. Returns the queued job's id.
+def rescan(url, api_key, app, command=None, item_id=None):
+    """Ask the app to rescan its folders. Returns the queued job's id.
 
     `command` overrides the lookup (Whisparr passes RescanMovie/RescanSeries
-    to match its detected edition)."""
+    to match its detected edition). `item_id` limits the rescan to one movie
+    (RescanMovie) or one series (RescanSeries) instead of the whole library."""
     command = command or RESCAN_COMMANDS[app]
-    job = call(url, api_key, "command", app, body={"name": command})
+    body = {"name": command}
+    if item_id is not None:
+        if command == "RescanMovie":
+            # Radarr v3 reads movieId, v4+ reads movieIds; unknown fields are ignored.
+            body.update(movieId=int(item_id), movieIds=[int(item_id)])
+        else:
+            body["seriesId"] = int(item_id)
+    job = call(url, api_key, "command", app, body=body)
     return job.get("id") if isinstance(job, dict) else None

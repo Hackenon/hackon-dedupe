@@ -8,6 +8,14 @@
 {% endblock %}
 
 {% block main %}
+{% macro id_links(ids, kind) -%}
+  {%- for name, value in ids.items() %}
+    {%- if name == "imdb" %}<a href="https://www.imdb.com/title/{{ value }}/" target="_blank" rel="noopener noreferrer">IMDB {{ value }}</a>
+    {%- elif name == "tmdb" %}<a href="https://www.themoviedb.org/{{ 'tv' if kind == 'tv' else 'movie' }}/{{ value }}" target="_blank" rel="noopener noreferrer">TMDB {{ value }}</a>
+    {%- elif name == "musicbrainz" %}<a href="https://musicbrainz.org/artist/{{ value }}" target="_blank" rel="noopener noreferrer">MUSICBRAINZ {{ value | truncate(8, True, "") }}&hellip;</a>
+    {%- else %}{{ name | upper }} {{ value }}{% endif %}{% if not loop.last %}<br>{% endif %}
+  {%- endfor %}
+{%- endmacro %}
   {% set folder_mode = results and results.mode == "folder" %}
   <div class="actions">
     {% if configured %}
@@ -90,12 +98,12 @@
             <tr><td>FOLDER</td><td class="filename">{{ results.folder }}</td></tr>
             <tr><td>{{ page.file_label or "VIDEO FILES" }}</td><td>{{ c[page.count_key] }}</td></tr>
           {% else %}
-            <tr><td>{{ page.heading }} IN {{ active_app | upper }}</td><td>{{ c[page.count_key] }}</td></tr>
+            <tr><td>{{ page.count_label or page.heading }} IN {{ active_app | upper }}</td><td>{{ c[page.count_key] }}</td></tr>
           {% endif %}
           {% if folder_mode %}
             <tr><td>POSSIBLE DUPLICATES</td><td>{{ c.with_extra_files }} groups / {{ c.extra_files }} extra files / up to {{ c.extra_bytes | size }} to save</td></tr>
           {% else %}
-            <tr><td>WITH EXTRA VIDEO FILES</td><td>{{ c.with_extra_files }} {{ page.group_label }} / {{ c.extra_files }} files / {{ c.extra_bytes | size }}</td></tr>
+            <tr><td>WITH EXTRA {{ page.file_label or "VIDEO FILES" }}</td><td>{{ c.with_extra_files }} {{ page.group_label }} / {{ c.extra_files }} files / {{ c.extra_bytes | size }}</td></tr>
             <tr><td>STRAY FOLDERS / FILES</td><td>{{ c.strays }}</td></tr>
           {% endif %}
           {% if c.missing_folders %}<tr><td>PATH NOT FOUND</td><td class="warn">{{ c.missing_folders }} ({{ active_app }} has files, but the configured path didn't resolve &mdash; check Settings)</td></tr>{% endif %}
@@ -110,19 +118,35 @@
              FIX: MAP THAT ROOT FOLDER IN SETTINGS, OR IN {{ active_app | upper }} EDIT THE {{ page.one_thing | upper }}'S PATH
              SO IT'S INSIDE ONE OF ITS ROOT FOLDERS. THEN SCAN AGAIN.</p>
           <table class="movie-files">
-            <tr><th>{{ page.one_thing | upper if page.one_thing == "movie" else "SHOW" }}</th><th>PATH IN {{ active_app | upper }}</th><th>LIKELY REASON</th></tr>
+            <tr><th>{{ page.one_thing | upper if page.one_thing == "movie" else "SHOW" }}</th><th>PATH IN {{ active_app | upper }}</th><th>LIKELY REASON</th>{% if page.can_swap %}<th>FOUND IN YOUR FOLDERS</th><th>FIX</th>{% endif %}</tr>
             {% for item in results.unmapped %}
+              {% set found = results.strays | selectattr("suggestion") | selectattr("suggestion.app_id", "equalto", item.app_id) | list if item.app_id else [] %}
               <tr>
-                <td>{{ item.title }}{% if item.year %} ({{ item.year }}){% endif %}</td>
-                <td class="filename">{{ item.server_path }}</td>
+                <td>{{ item.title }}{% if item.year %} ({{ item.year }}){% endif %}{% if item.ids %}<br><span class="ids">{{ id_links(item.ids, kind) }}</span>{% endif %}</td>
+                <td class="filename">{{ item.server_path }}{% if item.has_file is defined %}<br><span class="meta">// {{ active_app | upper }} {{ "SAYS IT HAS A FILE" if item.has_file else "HAS NO FILE FOR IT" }}</span>{% endif %}</td>
                 <td>{{ item.reason }}</td>
+                {% if page.can_swap %}
+                <td class="filename">
+                  {% for stray in found %}{{ stray.path }}<br><span class="meta">// {{ "EMPTY FOLDER" if stray.kind == "empty folder" else (stray.videos ~ " VIDEO(S), " ~ (stray.size | size)) }}</span><br>{% else %}<span class="meta">NOTHING MATCHING</span>{% endfor %}
+                </td>
+                <td>
+                  {% if item.app_id %}
+                    {% set withvideo = found | selectattr("videos") | list %}
+                    <button class="secondary swap-btn unmapped-register" type="button" data-app-id="{{ item.app_id }}" data-title="{{ item.title }}" data-suggest="{{ withvideo[0].path if withvideo else '' }}" title="Point {{ active_app }} at the folder where the files really are">REGISTER...</button>
+                    <button class="secondary swap-btn unmapped-remove" type="button" data-app-id="{{ item.app_id }}" data-title="{{ item.title }}" data-hasfile="{{ 1 if item.has_file else 0 }}" title="Remove it from {{ active_app }} (no files are touched)">REMOVE ENTRY</button><br>
+                    <button class="secondary swap-btn unmapped-search" type="button" data-app-id="{{ item.app_id }}" data-title="{{ item.title }}" data-path="{{ item.server_path }}" title="Ask {{ active_app }} to search its indexers for a download">SEARCH FOR DOWNLOAD</button>
+                  {% else %}<span class="meta">SCAN AGAIN</span>{% endif %}
+                </td>
+                {% endif %}
               </tr>
             {% endfor %}
           </table>
+          <p class="meta" id="unmapped-result"></p>
         </div>
       {% endif %}
 
       <h2>{{ "Possible duplicates" if folder_mode else "Extra copies" }} <small>{{ results.groups | length }} {{ "groups" if folder_mode else page.group_label }}</small></h2>
+      {% set show_ids = not page.simple_media %}
       {% for group in results.groups %}
         <div class="group">
           <h3>{{ group.title }}{% if group.year %} ({{ group.year }}){% endif %}{% if group.episode %} :: {{ "EPISODE UNKNOWN" if group.episode == "?" else group.episode }}{% endif %}{% if group.album %} :: {{ group.album }}{% endif %} :: {{ group.files | length }} files</h3>
@@ -145,7 +169,7 @@
           {% set kept = group.files | selectattr("keep") | rejectattr("moved_to") | list | length %}
           <p class="warn group-empty" data-group="{{ group.id }}" {{ "hidden" if kept }}>!! NOTHING KEPT. THIS {{ page.one_thing | upper }} WILL BE SKIPPED (NEVER MOVES EVERY COPY).</p>
           <table class="movie-files">
-            <tr>{% if not page.simple_media %}<th></th>{% endif %}<th></th><th>FILE</th><th>SIZE</th>{% if not page.simple_media %}<th>{{ page.col_res or "RES" }}</th><th>{{ page.col_codec or "CODEC" }}</th><th>SOURCE</th><th>LENGTH</th>{% endif %}</tr>
+            <tr>{% if not page.simple_media %}<th></th>{% endif %}<th></th>{% if show_ids %}<th>IDENTIFIED AS</th>{% endif %}<th>FILE</th><th>SIZE</th>{% if not page.simple_media %}<th>{{ page.col_res or "RES" }}</th><th>{{ page.col_codec or "CODEC" }}</th><th>SOURCE</th><th>LENGTH</th>{% endif %}</tr>
             {% for file in group.files %}
               <tr class="{{ 'tracked' if file.tracked }} {{ 'moved' if file.moved_to }}" data-group="{{ group.id }}" data-index="{{ loop.index0 }}">
 {% if not page.simple_media %}
@@ -167,8 +191,20 @@
                   {% else %}
                     <button class="toggle media-toggle" data-group="{{ group.id }}" data-index="{{ loop.index0 }}" data-tracked="{{ 1 if file.tracked else 0 }}">
                       {{ "[X] KEEP" if file.keep else "[ ] MOVE" }}</button>
+                    {% if file.swapped_in %}<span class="tag">SWAPPED IN</span>{% endif %}
+                    {% if page.can_swap and not folder_mode and not file.tracked and group.has_tracked %}
+                      <button class="secondary swap-btn" type="button" data-group="{{ group.id }}" data-index="{{ loop.index0 }}" data-name="{{ file.name }}" title="Move the tracked file to _review and put this file in its place">SWAP</button>
+                    {% endif %}
                   {% endif %}
                 </td>
+                {% if show_ids %}
+                {% set ids = file.ids or (group.ids if file.tracked else none) %}
+                <td class="ids">
+                  {%- if ids %}{% if file.identified_as %}<span class="meta">{{ file.identified_as }}</span><br>{% endif %}{{ id_links(ids, kind) }}
+                  {%- elif file.tracked %}<span class="meta">{{ active_app | upper }} GIVES NO IDS</span>
+                  {%- else %}<span class="meta">NOT IDENTIFIED</span>{% endif -%}
+                </td>
+                {% endif %}
                 <td class="filename">{{ file.name }}{% if file.tracked %}<br><span class="meta">// TRACKED BY {{ active_app | upper }}</span>{% endif %}</td>
                 <td>{{ file.size | size }}</td>
 {% if not page.simple_media %}
@@ -213,7 +249,16 @@
                 <td>
                   {% if stray.moved_to %}<span class="tag">MOVED</span>
                   {% else %}
+                    {% if stray.swapped_in %}<span class="tag">SWAPPED IN</span>
+                    {% else %}
                     <button class="toggle stray-toggle" data-path="{{ stray.path }}">{{ "[X] MOVE" if stray.move else "[ ] MOVE" }}</button>
+                    {% if page.can_swap and not folder_mode and stray.kind != "empty folder" and (not stray.suggestion or stray.suggestion.confidence != "title + year") %}
+                      <button class="secondary swap-btn stray-find" type="button" data-path="{{ stray.path }}" data-name="{{ stray.name }}" title="Search {{ active_app }} for what this is, then swap it in">FIND MATCH</button>
+                    {% endif %}
+                    {% if page.can_swap and not folder_mode and stray.kind != "empty folder" and stray.suggestion and stray.suggestion.app_id %}
+                      <button class="secondary swap-btn stray-swap" type="button" data-path="{{ stray.path }}" data-name="{{ stray.name }}" data-match="{{ stray.suggestion.title }}{% if stray.suggestion.year %} ({{ stray.suggestion.year }}){% endif %}" data-confidence="{{ stray.suggestion.confidence }}" title="Move the tracked file to _review, put this in its place, and make {{ active_app }} register it">SWAP</button>
+                    {% endif %}
+                    {% endif %}
                   {% endif %}
                 </td>
                 <td class="filename">{{ stray.name }}{% if stray.kind == "loose file" %} <span class="meta">// LOOSE FILE</span>{% endif %}
@@ -227,6 +272,14 @@
                     <span class="meta">// {{ stray.suggestion.confidence | upper }}</span>
                     {% if stray.suggestion.folder %}
                       <br><span class="meta filename">{{ active_app | upper }} KEEPS IT IN: {{ stray.suggestion.folder }}</span>
+                    {% endif %}
+                    {% if stray.suggestion.ids %}<br><span class="ids">{{ id_links(stray.suggestion.ids, kind) }}</span>{% endif %}
+                    {% set af = stray.suggestion.arr_file %}
+                    {% if af %}
+                      <br><span class="meta">// {{ active_app | upper }} HAS:
+                      {% if not af.tracked %}NO FILE
+                      {%- elif af.files is defined %}{{ af.files }} EPISODE FILE(S) / {{ af.size | size }}
+                      {%- else %}{{ [af.size | size, af.quality, af.resolution, af.codec] | select | join(" / ") }}{% endif %}</span>
                     {% endif %}
                   {% else %}<span class="meta">NO MATCH</span>{% endif %}
                 </td>
@@ -354,10 +407,10 @@
       (async () => {
         emptiesTable.innerHTML = "<tr><td>CHECKING FOLDERS...</td></tr>";
         const data = await (await fetch(`/${KIND}/empty-folders`)).json();
-        emptiesTable.innerHTML = "<tr><th></th><th>FOLDER</th><th>STILL INSIDE</th></tr>";
+        emptiesTable.innerHTML = "<tr><th></th><th>FOLDER</th><th>STILL INSIDE</th>" + (CAN_SWAP ? `<th>${appName} MATCH</th>` : "") + "</tr>";
         data.folders.forEach(folder => {
           const row = document.createElement("tr");
-          row.innerHTML = `<td><input type="checkbox"></td><td class="filename"></td><td class="meta"></td>`;
+          row.innerHTML = `<td><input type="checkbox"></td><td class="filename"></td><td class="meta"></td>` + (CAN_SWAP ? `<td class="empty-match"></td>` : "");
           const box = row.querySelector("input");
           box.checked = folder.files === 0;
           box.dataset.path = folder.path;
@@ -368,6 +421,26 @@
             row.children[2].textContent = `${folder.files} file(s), ${fmtSize(folder.size)}:\n` + folder.names.map(n => "  " + n).join("\n") + (more > 0 ? `\n  ...and ${more} more` : "");
             row.children[2].style.whiteSpace = "pre-wrap";
           } else { row.children[2].textContent = "nothing (completely empty)"; }
+          if (CAN_SWAP) {
+            const cell = row.querySelector(".empty-match");
+            if (folder.match) {
+              const label = folder.match.title + (folder.match.year ? ` (${folder.match.year})` : "");
+              cell.appendChild(document.createTextNode(label));
+              cell.appendChild(document.createElement("br"));
+              const find = document.createElement("button");
+              find.type = "button"; find.className = "secondary swap-btn"; find.textContent = "SEARCH FOR DOWNLOAD";
+              find.title = `Ask ${appName} to search its indexers for a download`;
+              find.addEventListener("click", async () => {
+                if (!await themedConfirm(`Ask ${appName} to search for a download of ${label}?\n\nIf ${appName} finds a release it accepts, it downloads it into the folder it has for this title:\n${folder.match.folder}\n\nThat may not be this empty folder.`, { ok: "[ SEARCH ]" })) return;
+                const result = document.getElementById("empties-result");
+                result.className = "meta"; result.textContent = "SEARCHING (WAITING FOR " + appName + ")...";
+                const { ok, data } = await postJSON(`/${KIND}/unmapped-search`, { app_id: folder.match.app_id });
+                result.textContent = (data.notes || [data.error || "DONE"]).join(" // ");
+                if (!ok) result.className = "error";
+              });
+              cell.appendChild(find);
+            } else { cell.innerHTML = '<span class="meta">NO MATCH</span>'; }
+          }
           emptiesTable.appendChild(row);
         });
         if (!data.folders.length) emptiesTable.innerHTML = "<tr><td>NO EMPTY FOLDERS LEFT.</td></tr>";
@@ -438,6 +511,7 @@
     const moveCount = document.getElementById("move-count");
     const trackedWarn = document.getElementById("tracked-warn");
     const appName = KIND === "movies" ? "RADARR" : "SONARR";
+    const CAN_SWAP = {{ "true" if page.can_swap and not folder_mode else "false" }};
     function refreshMoveBar(data) {
       if (moveCount) moveCount.textContent = data.to_move;
       if (trackedWarn) {
@@ -498,6 +572,78 @@
       runMove({ mode: "location", path: path }, `Move ${n} item(s) into:\n${path}?`);
     });
 
+    // SWAP: the app tracks the other copy, but this one is the keeper.
+    document.querySelectorAll(".swap-btn").forEach(button => button.addEventListener("click", async () => {
+      const name = button.dataset.name;
+      if (!await themedConfirm(`Swap in ${name}?\n\nThe file ${appName} tracks now moves to _review, this file takes its place in the same folder, and ${appName} rescans to import it.\n\nNothing is deleted; UNDO puts both back.`)) return;
+      const result = document.getElementById("move-result");
+      result.className = "meta"; result.textContent = "SWAPPING (WAITING FOR " + appName + " TO RESCAN)...";
+      result.scrollIntoView({ block: "center" });
+      const { ok, data } = await postJSON(`/${KIND}/swap/${button.dataset.group}/${button.dataset.index}`);
+      result.textContent = (data.notes || [data.error || "DONE"]).join(" // ");
+      if (!ok) result.className = "error";
+      if (ok) setTimeout(() => location.reload(), 10000);
+    }));
+
+    // SWAP for a stray: replace what the app tracks with this stray. `appId` is set
+    // when the user chose the match in the search dialog.
+    async function strayConfirmAndSwap(path, name, match, confidence, appId) {
+      const weak = confidence !== "title + year" && confidence !== "chosen by you"
+        ? `\n\n!! The match is "${confidence}" only. Check it is the right ${KIND === "tv" ? "show" : "movie"}.` : "";
+      if (!await themedConfirm(`Swap ${name} in as ${match}?\n\nThe file ${appName} tracks now moves to _review, this one goes where ${appName} expects it, and ${appName} rescans so it registers the new file and drops the old one.${weak}\n\nNothing is deleted; UNDO puts both back.`)) return;
+      const result = document.getElementById("move-result");
+      result.className = "meta"; result.textContent = "SWAPPING (WAITING FOR " + appName + " TO RESCAN)...";
+      result.scrollIntoView({ block: "center" });
+      const { ok, data } = await postJSON(`/${KIND}/stray-swap`, appId == null ? { path } : { path, app_id: appId });
+      result.textContent = (data.notes || [data.error || "DONE"]).join(" // ");
+      if (!ok) result.className = "error";
+      if (ok) setTimeout(() => location.reload(), 10000);
+    }
+    document.querySelectorAll(".stray-swap").forEach(button => button.addEventListener("click", () =>
+      strayConfirmAndSwap(button.dataset.path, button.dataset.name, button.dataset.match, button.dataset.confidence, null)));
+
+    // A good starting search from a file or folder name: the words before a year or quality tag.
+    function guessTitle(name) {
+      const spaced = name.replace(/\.(mkv|mp4|avi|m4v|mov|wmv|ts|mpg|mpeg|flv|webm)$/i, "").replace(/[._]+/g, " ");
+      const cut = spaced.search(/\b(19|20)\d\d\b|\b(480|576|720|1080|2160)p\b|\b(bluray|brrip|web-?dl|webrip|hdtv|dvdrip|x26[45])\b|\bS\d{1,2}E\d{1,3}\b/i);
+      const year = (spaced.match(/\b(19|20)\d\d\b/) || [""])[0];
+      const title = (cut > 0 ? spaced.slice(0, cut) : spaced).trim();
+      return (title + (year ? " " + year : "")).trim();
+    }
+    // FIND MATCH: search the app, confirm what the file is, then swap it in.
+    document.querySelectorAll(".stray-find").forEach(button => button.addEventListener("click", async () => {
+      const pick = await pickMatch(KIND, button.dataset.name, guessTitle(button.dataset.name));
+      if (!pick) return;
+      strayConfirmAndSwap(button.dataset.path, button.dataset.name,
+        pick.title + (pick.year ? ` (${pick.year})` : ""), "chosen by you", pick.app_id);
+    }));
+
+    // NOT CHECKED fixes: re-point the app at the real folder, or remove the stale entry.
+    async function unmappedAction(url, body, busy) {
+      const result = document.getElementById("unmapped-result");
+      result.className = "meta"; result.textContent = busy;
+      result.scrollIntoView({ block: "center" });
+      const { ok, data } = await postJSON(url, body);
+      result.textContent = (data.notes || [data.error || "DONE"]).join(" // ");
+      if (!ok) result.className = "error";
+      if (ok) setTimeout(() => location.reload(), 10000);
+    }
+    document.querySelectorAll(".unmapped-register").forEach(button => button.addEventListener("click", async () => {
+      const folder = await pickFolder(button.dataset.suggest || "");
+      if (!folder) return;
+      if (!await themedConfirm(`Point ${appName} at this folder for ${button.dataset.title}?\n\n${folder}\n\n${appName} will look for the files there and rescan. No files move.`)) return;
+      unmappedAction(`/${KIND}/unmapped-register`, { app_id: Number(button.dataset.appId), folder }, "REGISTERING (WAITING FOR " + appName + " TO RESCAN)...");
+    }));
+    document.querySelectorAll(".unmapped-remove").forEach(button => button.addEventListener("click", async () => {
+      const warnFile = button.dataset.hasfile === "1" ? `\n\n!! ${appName} says it has a file for this. The file is not deleted, but check you don't need ${appName}'s record of it.` : "";
+      if (!await themedConfirm(`Remove ${button.dataset.title} from ${appName}?\n\nOnly ${appName}'s entry is removed (its history and settings for it are lost). No files are deleted. You can add it back in ${appName}. This app's UNDO can't reverse it.${warnFile}`, { ok: "[ REMOVE ENTRY ]" })) return;
+      unmappedAction(`/${KIND}/unmapped-remove`, { app_id: Number(button.dataset.appId) }, "REMOVING...");
+    }));
+
+    document.querySelectorAll(".unmapped-search").forEach(button => button.addEventListener("click", async () => {
+      if (!await themedConfirm(`Ask ${appName} to search for a download of ${button.dataset.title}?\n\nIf ${appName} finds a release it accepts, it downloads it into the folder it has for this title:\n${button.dataset.path}\n\nThis app can't see that folder. If the files already exist somewhere else, use REGISTER first.`, { ok: "[ SEARCH ]" })) return;
+      unmappedAction(`/${KIND}/unmapped-search`, { app_id: Number(button.dataset.appId) }, "SEARCHING (WAITING FOR " + appName + ")...");
+    }));
     const undoButton = document.getElementById("undo-move");
     if (undoButton) undoButton.addEventListener("click", async () => {
       if (!await themedConfirm("Undo the last move? Files go back where they were.")) return;

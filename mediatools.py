@@ -173,6 +173,24 @@ def file_entry(path, folder, tracked=False, app_file=None, app_name="Radarr"):
     return entry
 
 
+def arr_file_summary(item):
+    """What Radarr/Sonarr says it has on disk for a movie or show, to show next to a
+    suggested match: {"tracked", "size", "quality", "resolution", "codec"} for a
+    movie (its tracked file), {"tracked", "files", "size"} for a show."""
+    stats = item.get("statistics")
+    if isinstance(stats, dict) and "episodeFileCount" in stats:   # a Sonarr series
+        return {"tracked": bool(stats.get("episodeFileCount")), "files": stats.get("episodeFileCount", 0),
+                "size": stats.get("sizeOnDisk", 0)}
+    record = item.get("movieFile") if item.get("hasFile") else None
+    if not record:
+        return {"tracked": False}
+    media = record.get("mediaInfo") or {}
+    quality = ((record.get("quality") or {}).get("quality") or {})
+    return {"tracked": True, "size": record.get("size", 0), "quality": quality.get("name", ""),
+            "resolution": media.get("resolution") or (f"{quality['resolution']}p" if quality.get("resolution") else ""),
+            "codec": media.get("videoCodec", "")}
+
+
 def _kbps(bitrate):
     """A Lidarr/ffprobe bitrate (bits per second, usually) as a '320 kbps' label."""
     try:
@@ -219,6 +237,76 @@ def comic_file_entry(path, folder, tracked=False, app_file=None, app_name="Mylar
         "tracked": tracked,
         "keep": tracked,
     }
+
+
+def arr_ids(item):
+    """The identifiers Radarr/Sonarr/Lidarr hold for a movie, show or artist, as
+    {"imdb": "tt0111161", "tmdb": 278, ...}. Only the ones the app actually has."""
+    keys = {"imdb": "imdbId", "tmdb": "tmdbId", "tvdb": "tvdbId",
+            "musicbrainz": "foreignArtistId"}
+    ids = {}
+    for name, key in keys.items():
+        value = item.get(key)
+        if value not in (None, "", 0):
+            ids[name] = value
+    return ids
+
+
+def id_index(items):
+    """Index a Radarr/Sonarr library by simplified title, for identifying loose
+    files: {title_key: [{"title", "year", "ids"}, ...]}."""
+    index = {}
+    for item in items:
+        entry = {"title": item.get("title", "?"), "year": item.get("year"), "ids": arr_ids(item)}
+        index.setdefault(title_key(entry["title"]), []).append(entry)
+    return index
+
+
+def lookup_ids(index, title, year=None):
+    """The library entry a parsed title (+ year) most likely is, or None.
+    A year must match when given and the library has several of that title; a
+    title with only one candidate matches on title alone."""
+    candidates = (index or {}).get(title, [])
+    if year:
+        exact = [c for c in candidates if c["year"] == year]
+        if exact:
+            return exact[0]
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def search_library(items, term, limit=12):
+    """Find the Radarr/Sonarr items whose title (or alternate title) looks like
+    `term`, best first. `term` can be a plain title, "Title 1999" or a whole
+    release name; a year in it breaks ties between same-named titles."""
+    title, year = parse_folder_name(term)
+    title = title or title_key(term)
+    words = title.split()
+    if not words:
+        return []
+    from difflib import SequenceMatcher
+    scored = []
+    for item in items:
+        names = [item.get("title") or ""]
+        names += [a.get("title") or "" for a in item.get("alternateTitles") or [] if isinstance(a, dict)]
+        best = 0.0
+        for name in names:
+            key = title_key(name)
+            if not key:
+                continue
+            if key == title:
+                score = 1.0
+            elif all(word in key.split() for word in words):
+                score = 0.9 - min(0.2, 0.01 * (len(key.split()) - len(words)))
+            else:
+                score = SequenceMatcher(None, title, key).ratio()
+            best = max(best, score)
+        if best < 0.6:
+            continue
+        if year and item.get("year") == year:
+            best += 0.1
+        scored.append((best, item))
+    scored.sort(key=lambda pair: -pair[0])
+    return [item for _, item in scored[:limit]]
 
 
 def folder_key(path):

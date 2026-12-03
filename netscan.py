@@ -22,10 +22,10 @@ file and the lines marked "# netscan" in app.py and setup.html.
 """
 
 import json
+import re
 import socket
 import time
 import urllib.error
-import re
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -36,26 +36,74 @@ from netpaths import this_computer_address
 
 ENABLED = True
 
-CONNECT_TIMEOUT = 0.4   # seconds to wait for a port to answer
-HTTP_TIMEOUT = 3        # seconds to confirm a service once its port is open
+CONNECT_TIMEOUT = 0.4  # seconds to wait for a port to answer
+HTTP_TIMEOUT = 3  # seconds to confirm a service once its port is open
 MAX_WORKERS = 64
 
 # What we look for, and on which port. The port tells Radarr from Sonarr.
 TARGETS = [
-    {"service": "radarr", "name": "Radarr", "port": 7878, "kind": "arr", "status": "available"},
-    {"service": "sonarr", "name": "Sonarr", "port": 8989, "kind": "arr", "status": "available"},
-    {"service": "whisparr", "name": "Whisparr", "port": 6969, "kind": "arr", "status": "available"},
-    {"service": "lidarr", "name": "Lidarr", "port": 8686, "kind": "lidarr", "status": "available"},
-    {"service": "mylar3", "name": "Mylar3", "port": 8090, "kind": "mylar", "status": "available"},
-    {"service": "plex", "name": "Plex", "port": 32400, "kind": "plex", "status": "available"},
+    {
+        "service": "radarr",
+        "name": "Radarr",
+        "port": 7878,
+        "kind": "arr",
+        "status": "available",
+    },
+    {
+        "service": "sonarr",
+        "name": "Sonarr",
+        "port": 8989,
+        "kind": "arr",
+        "status": "available",
+    },
+    {
+        "service": "whisparr",
+        "name": "Whisparr",
+        "port": 6969,
+        "kind": "arr",
+        "status": "available",
+    },
+    {
+        "service": "lidarr",
+        "name": "Lidarr",
+        "port": 8686,
+        "kind": "lidarr",
+        "status": "available",
+    },
+    {
+        "service": "mylar3",
+        "name": "Mylar3",
+        "port": 8090,
+        "kind": "mylar",
+        "status": "available",
+    },
+    {
+        "service": "plex",
+        "name": "Plex",
+        "port": 32400,
+        "kind": "plex",
+        "status": "available",
+    },
     # Known but not yet supported -- detected so the user sees them on the roadmap.
-    {"service": "jellyfin_emby", "name": "Jellyfin/Emby", "port": 8096, "kind": "emby_api", "status": "planned"},
-    {"service": "medusa_sickgear", "name": "Medusa/SickGear", "port": 8081, "kind": "medusa_html", "status": "planned"},
+    {
+        "service": "jellyfin_emby",
+        "name": "Jellyfin/Emby",
+        "port": 8096,
+        "kind": "emby_api",
+        "status": "planned",
+    },
+    {
+        "service": "medusa_sickgear",
+        "name": "Medusa/SickGear",
+        "port": 8081,
+        "kind": "medusa_html",
+        "status": "planned",
+    },
 ]
 
 
 def local_prefix():
-    """This computer's /24 prefix, e.g. '192.168.20', or None if unknown."""
+    """This computer's /24 prefix, e.g. 'xxx.xxx.xxx.x', or None if unknown."""
     address = this_computer_address()
     if not address:
         return None
@@ -130,11 +178,15 @@ def _confirm_plex(url):
     """Return Plex's machine id (proof it's Plex, and the same id at a second
     address means the same server), or None. /identity needs no sign-in."""
     try:
-        request = urllib.request.Request(f"{url}/identity", headers={"Accept": "application/json"})
+        request = urllib.request.Request(
+            f"{url}/identity", headers={"Accept": "application/json"}
+        )
         with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as response:
             body = response.read().decode("utf-8", "replace")
         try:
-            machine = json.loads(body).get("MediaContainer", {}).get("machineIdentifier")
+            machine = (
+                json.loads(body).get("MediaContainer", {}).get("machineIdentifier")
+            )
             if machine:
                 return machine
         except json.JSONDecodeError:
@@ -149,8 +201,9 @@ def _confirm_emby(url):
     """Identify a Jellyfin or Emby server from its public info endpoint (no sign-in
     needed). Returns (service, display_name, server_id) or None."""
     try:
-        request = urllib.request.Request(f"{url}/System/Info/Public",
-                                         headers={"Accept": "application/json"})
+        request = urllib.request.Request(
+            f"{url}/System/Info/Public", headers={"Accept": "application/json"}
+        )
         with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT) as response:
             data = json.loads(response.read().decode("utf-8", "replace"))
     except (urllib.error.URLError, OSError, json.JSONDecodeError, TimeoutError):
@@ -161,7 +214,9 @@ def _confirm_emby(url):
         return "emby", "Emby", server_id
     if "jellyfin" in product:
         return "jellyfin", "Jellyfin", server_id
-    if data.get("Version") and ("ServerName" in data or "StartupWizardCompleted" in data):
+    if data.get("Version") and (
+        "ServerName" in data or "StartupWizardCompleted" in data
+    ):
         return "jellyfin", "Jellyfin", server_id
     return None
 
@@ -199,29 +254,61 @@ def _check(host, target):
         # Same API key at two addresses => the same Radarr/Sonarr. With no key
         # we can't prove it, so each address stands on its own.
         machine = f"{target['service']}:{key}" if key else f"{target['service']}@{url}"
-        return {"service": target["service"], "name": target["name"], "machine": machine,
-                "url": url, "api_key": key or "", "has_key": bool(key), "ms": round(latency),
-                "supported": True, "status": "available"}
+        return {
+            "service": target["service"],
+            "name": target["name"],
+            "machine": machine,
+            "url": url,
+            "api_key": key or "",
+            "has_key": bool(key),
+            "ms": round(latency),
+            "supported": True,
+            "status": "available",
+        }
     if kind == "lidarr":
         found, key = _confirm_lidarr(url, target["name"])
         if not found:
             return None
         machine = f"{target['service']}:{key}" if key else f"{target['service']}@{url}"
-        return {"service": target["service"], "name": target["name"], "machine": machine,
-                "url": url, "api_key": key or "", "has_key": bool(key), "ms": round(latency),
-                "supported": True, "status": "available"}
+        return {
+            "service": target["service"],
+            "name": target["name"],
+            "machine": machine,
+            "url": url,
+            "api_key": key or "",
+            "has_key": bool(key),
+            "ms": round(latency),
+            "supported": True,
+            "status": "available",
+        }
     if kind == "mylar":
         if not _confirm_mylar(url):
             return None
-        return {"service": target["service"], "name": target["name"], "machine": f"mylar@{url}",
-                "url": url, "api_key": "", "has_key": False, "ms": round(latency),
-                "supported": True, "status": "available"}
+        return {
+            "service": target["service"],
+            "name": target["name"],
+            "machine": f"mylar@{url}",
+            "url": url,
+            "api_key": "",
+            "has_key": False,
+            "ms": round(latency),
+            "supported": True,
+            "status": "available",
+        }
     if kind == "plex":
         plex_machine = _confirm_plex(url)
         if plex_machine:
-            return {"service": target["service"], "name": target["name"], "machine": f"plex:{plex_machine}",
-                    "url": url, "api_key": "", "has_key": False, "ms": round(latency),
-                    "supported": True, "status": "available"}
+            return {
+                "service": target["service"],
+                "name": target["name"],
+                "machine": f"plex:{plex_machine}",
+                "url": url,
+                "api_key": "",
+                "has_key": False,
+                "ms": round(latency),
+                "supported": True,
+                "status": "available",
+            }
         return None
     if kind == "emby_api":
         info = _confirm_emby(url)
@@ -230,18 +317,34 @@ def _check(host, target):
         service, name, server_id = info
         avail = providers.is_available(service)
         machine = f"{service}:{server_id}" if server_id else f"{service}@{url}"
-        return {"service": service, "name": name, "machine": machine,
-                "url": url, "api_key": "", "has_key": False, "ms": round(latency),
-                "supported": avail, "status": "available" if avail else "planned"}
+        return {
+            "service": service,
+            "name": name,
+            "machine": machine,
+            "url": url,
+            "api_key": "",
+            "has_key": False,
+            "ms": round(latency),
+            "supported": avail,
+            "status": "available" if avail else "planned",
+        }
     if kind == "medusa_html":
         info = _confirm_medusa(url)
         if not info:
             return None
         service, name = info
         avail = providers.is_available(service)
-        return {"service": service, "name": name, "machine": f"{service}@{url}",
-                "url": url, "api_key": "", "has_key": False, "ms": round(latency),
-                "supported": avail, "status": "available" if avail else "planned"}
+        return {
+            "service": service,
+            "name": name,
+            "machine": f"{service}@{url}",
+            "url": url,
+            "api_key": "",
+            "has_key": False,
+            "ms": round(latency),
+            "supported": avail,
+            "status": "available" if avail else "planned",
+        }
     return None
 
 
@@ -274,12 +377,26 @@ def _group(discoveries):
     out = []
     for (service, _), addresses in groups.items():
         addresses.sort(key=lambda a: a["ms"])
-        rows = [{"url": a["url"], "has_key": a["has_key"], "api_key": a["api_key"],
-                 "ms": a["ms"], "preferred": False} for a in addresses]
+        rows = [
+            {
+                "url": a["url"],
+                "has_key": a["has_key"],
+                "api_key": a["api_key"],
+                "ms": a["ms"],
+                "preferred": False,
+            }
+            for a in addresses
+        ]
         if len(rows) > 1:
             rows[0]["preferred"] = True  # fastest to answer
-        out.append({"service": service, "name": addresses[0]["name"], "addresses": rows,
-                    "supported": addresses[0].get("supported", True),
-                    "status": addresses[0].get("status", "available")})
+        out.append(
+            {
+                "service": service,
+                "name": addresses[0]["name"],
+                "addresses": rows,
+                "supported": addresses[0].get("supported", True),
+                "status": addresses[0].get("status", "available"),
+            }
+        )
     out.sort(key=lambda g: (not g["supported"], g["name"], g["addresses"][0]["url"]))
     return out

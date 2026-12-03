@@ -88,5 +88,78 @@ class TestNetscanConfirmEmby(unittest.TestCase):
         self.assertIsNone(self._confirm({"ProductName": "Plex Media Server"}))
 
 
+
+class TestArrIds(unittest.TestCase):
+    def test_only_present_identifiers_are_returned(self):
+        from mediatools import arr_ids
+        self.assertEqual(arr_ids({"imdbId": "tt0111161", "tmdbId": 278, "tvdbId": 0, "title": "x"}),
+                         {"imdb": "tt0111161", "tmdb": 278})
+        self.assertEqual(arr_ids({"foreignArtistId": "abc"}), {"musicbrainz": "abc"})
+        self.assertEqual(arr_ids({}), {})
+
+
+class TestIdLookup(unittest.TestCase):
+    def setUp(self):
+        from mediatools import id_index
+        self.index = id_index([
+            {"title": "Star Trek: Discovery", "year": 2017, "tvdbId": 328711},
+            {"title": "Heat", "year": 1995, "imdbId": "tt0113277"},
+            {"title": "Heat", "year": 2013, "imdbId": "tt1234567"},
+            {"title": "Alien", "year": 1979, "imdbId": "tt0078748"},
+        ])
+
+    def test_punctuation_is_ignored(self):
+        from mediatools import lookup_ids
+        self.assertEqual(lookup_ids(self.index, "star trek discovery")["ids"], {"tvdb": 328711})
+
+    def test_year_picks_between_same_titles(self):
+        from mediatools import lookup_ids
+        self.assertEqual(lookup_ids(self.index, "heat", 2013)["ids"], {"imdb": "tt1234567"})
+
+    def test_ambiguous_title_without_year_is_not_guessed(self):
+        from mediatools import lookup_ids
+        self.assertIsNone(lookup_ids(self.index, "heat"))
+
+    def test_single_title_matches_without_or_with_wrong_year(self):
+        from mediatools import lookup_ids
+        self.assertEqual(lookup_ids(self.index, "alien")["ids"], {"imdb": "tt0078748"})
+        self.assertEqual(lookup_ids(self.index, "alien", 1986)["ids"], {"imdb": "tt0078748"})
+
+    def test_unknown_title_and_empty_library(self):
+        from mediatools import lookup_ids
+        self.assertIsNone(lookup_ids(self.index, "nothing here"))
+        self.assertIsNone(lookup_ids(None, "alien"))
+
+
+class TestSearchLibrary(unittest.TestCase):
+    ITEMS = [
+        {"title": "Heat", "year": 1995},
+        {"title": "Heat", "year": 2013},
+        {"title": "The Lizard in a Woman's Skin", "year": 1971,
+         "alternateTitles": [{"title": "A Lizard in a Woman's Skin"}]},
+        {"title": "Star Trek: Discovery", "year": 2017},
+        {"title": "Casablanca", "year": 1942},
+    ]
+
+    def titles(self, term):
+        from mediatools import search_library
+        return [(i["title"], i["year"]) for i in search_library(self.ITEMS, term)]
+
+    def test_year_puts_the_right_one_first(self):
+        self.assertEqual(self.titles("Heat 1995")[0], ("Heat", 1995))
+        self.assertEqual(self.titles("heat.2013.1080p.bluray")[0], ("Heat", 2013))
+
+    def test_alternate_titles_are_searched(self):
+        self.assertEqual(self.titles("A Lizard in a Woman's Skin")[0][1], 1971)
+
+    def test_words_in_any_part_of_the_title(self):
+        self.assertEqual(self.titles("star trek discovery"), [("Star Trek: Discovery", 2017)])
+
+    def test_small_typos_still_match_and_junk_does_not(self):
+        self.assertEqual(self.titles("Casablanka")[0][0], "Casablanca")
+        self.assertEqual(self.titles("zzzz qqqq"), [])
+        self.assertEqual(self.titles(""), [])
+
+
 if __name__ == "__main__":
     unittest.main()
