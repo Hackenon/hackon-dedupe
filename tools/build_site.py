@@ -84,7 +84,7 @@ FOOT_APP = ('<footer class="site"><div class="wrap">\n'
 
 
 FOOT_SPOOL = ('<footer class="site"><div class="wrap">\n'
-              '  <div>&copy; 2026 HackOn Systems &middot; AGPLv3 &middot; Source on GitHub after beta</div>\n'
+              '  <div>&copy; 2026 HackOn Systems &middot; AGPLv3 &middot; <a href="https://github.com/Hackenon/hackon-spool-reader" target="_blank" rel="noopener">Source on GitHub</a></div>\n'
               '  <div class="fine">Not affiliated with, endorsed by, or supported by Bambu Lab. "Bambu Lab" is a trademark of its owner.</div>\n'
               '</div></footer>')
 
