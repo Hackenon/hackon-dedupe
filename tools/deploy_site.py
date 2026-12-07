@@ -18,8 +18,9 @@ you can commit and push it.
     python tools/deploy_site.py --no-build      # copy the current site/ as-is (no rebuild)
     python tools/deploy_site.py --dest PATH     # copy somewhere other than the default
 
-Target folder resolution: --dest, else $HACKON_SITE_REPO, else ../hackonsystems-site
-(a sibling of this project). The site repo's own .git is never touched by the copy,
+Target folder resolution: --dest, else $HACKON_SITE_REPO, else the central site repo
+at ..\HackOn LLC\Website\site (the same folder build_site.py writes to, so the copy is
+a no-op and this just commits and pushes). The site repo's own .git is never touched by the copy,
 and files already in the site repo that are not in site/ are left alone.
 """
 
@@ -31,7 +32,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SITE = ROOT / "site"
+WEBSITE = ROOT.parent / "HackOn LLC" / "Website"
+SITE = Path(os.environ.get("HACKON_SITE_DIR", WEBSITE / "site"))   # where build_site.py writes
 
 
 def resolve_dest(cli_dest):
@@ -40,7 +42,7 @@ def resolve_dest(cli_dest):
     env = os.environ.get("HACKON_SITE_REPO")
     if env:
         return Path(env).expanduser().resolve()
-    return (ROOT.parent / "hackonsystems-site").resolve()
+    return SITE.resolve()
 
 
 def rebuild():
@@ -89,8 +91,11 @@ def main():
     dest = resolve_dest(args.dest)
     if not args.no_build:
         rebuild()
-    copied = copy_tree(dest)
-    print(f"Copied {len(copied)} file(s) into {dest}")
+    if dest == SITE.resolve():
+        print(f"Site built in place at {dest}; nothing to copy.")
+    else:
+        copied = copy_tree(dest)
+        print(f"Copied {len(copied)} file(s) into {dest}")
 
     if args.push:
         git_push(dest, args.push)
