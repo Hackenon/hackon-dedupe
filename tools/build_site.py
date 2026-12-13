@@ -6,24 +6,21 @@
 # General Public License v3.0 or later. It comes with NO WARRANTY, to the extent
 # permitted by law. See the LICENSE file or <https://www.gnu.org/licenses/>.
 
-"""Rebuild the HackOn Systems website (site/) from the docs. Dev tool.
+"""Build the DeDupe project's OWN website pages (site/). Dev tool.
 
-Pages:
-  index.html     company hub (HackOn LLC\Website\source\pages\index.html)
-  dedupe.html    the HackOn Photo & Video DeDupe product page
-  install.html / help.html   rendered from docs/INSTALL.md and docs/HELP.md
-  about.html     company/personal story, rendered from docs/ABOUT.md
-  spoolreader.html  the HackOn Spool Reader (Android) project page
-  buzzybox.html  the BuzzyBox project page (HackOn LLC\Website\source\pages\buzzybox.html)
+Only about this project. Nothing here reads the company site (HackOn LLC\\Website).
 
-All pages share a CRT-themed shell: a top bar (HOME, DeDupe, BuzzyBox, ABOUT) and,
-on the DeDupe pages, a product menu under it. Docs are rendered with the app's own
-dependency-free Markdown renderer.
+Writes, into site/ next to this project:
+  bodies/dedupe.html, install.html, help.html   the page bodies (what the company site adopts)
+  dedupe.html, install.html, help.html          standalone local pages to preview in a browser
 
-    python tools/build_site.py      # overwrites the *.html pages in HackOn LLC\\Website\\site
+The bodies come from this code (overview) and docs/INSTALL.md and docs/HELP.md (rendered with the
+app's own dependency-free Markdown renderer). To publish: the owner runs the company build (HackOn LLC\\Website\\tools\\build_site.py), which
+checks site/bodies/ for updates, copies them into HackOn LLC\\Website\\source\\pages\\dedupe\\ and rebuilds. This project never
+edits the live website.
+
+    python tools/build_site.py
 """
-import os
-import re
 import sys
 from pathlib import Path
 
@@ -31,73 +28,14 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import helpdocs  # noqa: E402
 
-# The website lives in one central place: C:\Claude\Projects\HackOn LLC\Website\
-#   site\    the live site (the hackonsystems-site git repo, published by GitHub Pages)
-#   source\  page sources (source\pages\ = hub and BuzzyBox bodies)
-#   marketing\ social graphics and mascot art
-# Override with HACKON_SITE_DIR / HACKON_PAGES_DIR if it ever moves.
-WEBSITE = ROOT.parent / "HackOn LLC" / "Website"
-SITE = Path(os.environ.get("HACKON_SITE_DIR", WEBSITE / "site"))
-PAGES = Path(os.environ.get("HACKON_PAGES_DIR", WEBSITE / "source" / "pages"))
-GITHUB = "https://github.com/Hackenon"            # the user's GitHub profile
-REPO = GITHUB + "/hackon-dedupe"                   # the project repo
+SITE = ROOT / "site"
+GITHUB = "https://github.com/Hackenon"
+REPO = GITHUB + "/hackon-dedupe"
 DOWNLOAD = REPO + "/releases"
-BASE = "https://hackonsystems.com/assets/"
+LIVE = "https://hackonsystems.com/"
 DEDUPE_DESC = ("A retro desktop app that finds duplicate photos and videos and cleans up "
                "extra movie/TV copies, safely and locally.")
-
-
-def topnav(active, static=False):
-    items = [("index.html", "HOME", "home"), ("dedupe.html", "PHOTO &amp; VIDEO DEDUPE", "dedupe"),
-             ("spoolreader.html", "SPOOL READER", "spool"), ("buzzybox.html", "BUZZYBOX", "buzzy"), ("about.html", "ABOUT", "about")]
-    links = "".join('<a href="%s"%s>%s</a>' % (h, ' aria-current="page"' if k == active else "", n)
-                    for h, n, k in items)
-    return ('<header class="site"><div class="wrap">\n'
-            '  <a class="brand" href="index.html"><img class="brandlogo" src="assets/' + ("logo-hackon-systems-static.svg" if static else "logo-hackon-systems.svg") + '" alt="HackOn Systems"></a>\n'
-            '  <nav aria-label="Site">' + links + '</nav>\n</div></header>')
-
-
-def dedupe_sub(cur):
-    items = [("dedupe.html", "OVERVIEW", "overview"), ("install.html", "INSTALL", "install"),
-             ("help.html", "HELP", "help"), (REPO, "GITHUB", "gh")]
-    out = '<nav class="sub" aria-label="Photo &amp; Video DeDupe">'
-    for h, n, k in items:
-        extra = ' target="_blank" rel="noopener"' if k == "gh" else ""
-        c = ' aria-current="page"' if k == cur else ""
-        out += '<a href="%s"%s%s>%s</a>' % (h, c, extra, n)
-    return out + "</nav>\n"
-
-
-def og(title, desc, img):
-    return ('<meta property="og:type" content="website">\n<meta property="og:site_name" content="HackOn Systems">\n'
-            '<meta property="og:title" content="%s">\n<meta property="og:description" content="%s">\n'
-            '<meta property="og:image" content="%s%s">\n<meta name="twitter:card" content="summary_large_image">\n'
-            % (title, desc, BASE, img))
-
-
-FOOT_CO = ('<footer class="site"><div class="wrap">\n  <div>&copy; <span id="yr">2026</span> HackOn Systems</div>\n</div></footer>\n'
-           '<script>document.getElementById("yr").textContent=new Date().getFullYear();</script>')
-FOOT_APP = ('<footer class="site"><div class="wrap">\n'
-            '  <div>&copy; 2026 HackOn Systems &middot; AGPLv3 &middot; <a href="' + REPO + '" target="_blank" rel="noopener">Source on GitHub</a></div>\n'
-            '  <div class="fine">Not affiliated with Plex, Jellyfin, Radarr or Sonarr. Works alongside them.</div>\n'
-            '</div></footer>')
-
-
-FOOT_SPOOL = ('<footer class="site"><div class="wrap">\n'
-              '  <div>&copy; 2026 HackOn Systems &middot; AGPLv3 &middot; <a href="https://github.com/Hackenon/hackon-spool-reader" target="_blank" rel="noopener">Source on GitHub</a></div>\n'
-              '  <div class="fine">Not affiliated with, endorsed by, or supported by Bambu Lab. "Bambu Lab" is a trademark of its owner.</div>\n'
-              '</div></footer>')
-
-
-def shell(title, desc, body, active, sub="", foot=FOOT_APP, meta="", hero=False):
-    """hero=True: the page has its own blinking logo/title, so the header logo stays still."""
-    return ("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
-            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
-            "<title>" + title + "</title>\n"
-            "<meta name=\"description\" content=\"" + desc + "\">\n"
-            "<link rel=\"icon\" href=\"assets/icon.svg\">\n" + meta +
-            "<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n"
-            + topnav(active, static=hero) + "\n" + sub + body + "\n" + foot + "\n</body>\n</html>\n")
+DD = "HackOn Photo &amp; Video DeDupe"
 
 
 def landing():
@@ -133,18 +71,38 @@ def landing():
         "  grab the latest build from the <a href=\"" + DOWNLOAD + "\">releases page</a>.</p>\n</div></section>\n")
 
 
-def about():
-    """The About page: the on-brand avatar above the bio (docs/ABOUT.md)."""
-    html = helpdocs.render((ROOT / "docs/ABOUT.md").read_text(encoding="utf-8"))
-    html = re.sub(r"\*([^*<]+)\*", r"<em>\1</em>", html)                     # *italics*
-    html = html.replace("<p>That was my first lesson", '<p class="quote">That was my first lesson')
-    portrait = ("<img class=\"portrait\" src=\"assets/Billhacker-avatar.svg\" "
-                "alt=\"The developer behind HackOn Systems\">\n")
-    return "<div class='wrap doc about'>" + portrait + html + "</div>"
+def local_nav(cur):
+    items = [("dedupe.html", "OVERVIEW", "overview"), ("install.html", "INSTALL", "install"),
+             ("help.html", "HELP", "help"), (REPO, "GITHUB", "gh"), (LIVE, "HACKONSYSTEMS.COM", "live")]
+    out = '<nav class="sub" aria-label="Photo &amp; Video DeDupe">'
+    for h, n, k in items:
+        extra = ' target="_blank" rel="noopener"' if k in ("gh", "live") else ""
+        c = ' aria-current="page"' if k == cur else ""
+        out += '<a href="%s"%s%s>%s</a>' % (h, c, extra, n)
+    return out + "</nav>\n"
 
 
-def static_header_logo():
-    """Copy of the header wordmark with the cursor blink turned off (pages with their own blinking hero)."""
+FOOT = ('<footer class="site"><div class="wrap">\n'
+        '  <div>&copy; 2026 HackOn Systems &middot; AGPLv3 &middot; <a href="' + REPO + '" target="_blank" rel="noopener">Source on GitHub</a></div>\n'
+        '  <div class="fine">Not affiliated with Plex, Jellyfin, Radarr or Sonarr. Works alongside them.</div>\n'
+        '</div></footer>')
+
+
+def page(title, body, cur):
+    """A standalone local page: logo header, the DeDupe menu, the body, a footer."""
+    return ("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
+            "<title>" + title + "</title>\n"
+            "<meta name=\"description\" content=\"" + DD + " &mdash; " + DEDUPE_DESC.replace("&", "&amp;") + "\">\n"
+            "<link rel=\"icon\" href=\"assets/icon.svg\">\n"
+            "<link rel=\"stylesheet\" href=\"style.css\">\n</head>\n<body>\n"
+            '<header class="site"><div class="wrap">\n'
+            '  <a class="brand" href="dedupe.html"><img class="brandlogo" src="assets/logo-hackon-systems-static.svg" alt="HackOn Systems"></a>\n'
+            '</div></header>\n' + local_nav(cur) + body + "\n" + FOOT + "\n</body>\n</html>\n")
+
+
+def static_logos():
+    """Copies of the wordmarks with the cursor blink turned off (the pages have their own blinking hero)."""
     for name in ("logo-hackon-systems", "logo-hackon"):
         src = (SITE / "assets" / (name + ".svg")).read_text(encoding="utf-8")
         out = src.replace(".blink{animation:bl 1.1s steps(1) infinite}", ".blink{animation:none}")
@@ -152,38 +110,17 @@ def static_header_logo():
 
 
 def main():
-    static_header_logo()
-    dd = "HackOn Photo &amp; Video DeDupe"
-    (SITE / "index.html").write_text(shell(
-        "HackOn Systems", "HackOn Systems: HackOn Photo &amp; Video DeDupe, a free desktop app, HackOn Spool Reader, a free Android app for Bambu Lab filament spools, and BuzzyBox, a new modular project taking shape.",
-        (PAGES / "index.html").read_text(encoding="utf-8"), "home", foot=FOOT_CO, hero=True,
-        meta=og("HackOn Systems", "Photo &amp; Video DeDupe, Spool Reader and BuzzyBox, projects from HackOn Systems.", "logo-hackon-systems.svg")),
-        encoding="utf-8", newline="\n")
-    (SITE / "dedupe.html").write_text(shell(
-        "HackOn Photo & Video DeDupe", dd + " \u2014 " + DEDUPE_DESC.replace("A retro", "a retro").replace("&", "&amp;"), landing(), "dedupe",
-        sub=dedupe_sub("overview"), hero=True, meta=og(dd, DEDUPE_DESC, "logo-hackon.svg")), encoding="utf-8", newline="\n")
-    for src, out, cur, title in [
-        ("docs/INSTALL.md", "install.html", "install", "Install \u2014 HackOn Photo & Video DeDupe"),
-        ("docs/HELP.md", "help.html", "help", "Help \u2014 HackOn Photo & Video DeDupe"),
-    ]:
-        html = helpdocs.render((ROOT / src).read_text(encoding="utf-8"))
-        (SITE / out).write_text(shell(title, dd + " \u2014 " + DEDUPE_DESC.replace("A retro", "a retro").replace("&", "&amp;"),
-                                      "<div class='wrap doc'>" + html + "</div>", "dedupe", sub=dedupe_sub(cur)),
-                                encoding="utf-8", newline="\n")
-    (SITE / "spoolreader.html").write_text(shell(
-        "HackOn Spool Reader", "HackOn Spool Reader: a free Android app that reads the RFID tag on Bambu Lab filament spools with your phone's NFC, shows the filament type and color, and keeps an inventory of your spools.",
-        (PAGES / "spoolreader.html").read_text(encoding="utf-8"), "spool", foot=FOOT_SPOOL, hero=True,
-        meta=og("HackOn Spool Reader", "A free Android app that reads Bambu Lab filament spool RFID tags and keeps an inventory of your spools.", "logo-hackon.svg")),
-        encoding="utf-8", newline="\n")
-    (SITE / "about.html").write_text(shell(
-        "About | HackOn Systems", "The story behind HackOn Systems and the person building it.", about(), "about",
-        foot=FOOT_CO), encoding="utf-8", newline="\n")
-    (SITE / "buzzybox.html").write_text(shell(
-        "BuzzyBox | HackOn Systems", "BuzzyBox is a new HackOn Systems project, taking shape. Soft launch placeholder page.",
-        (PAGES / "buzzybox.html").read_text(encoding="utf-8"), "buzzy", foot=FOOT_CO, hero=True,
-        meta=og("BuzzyBox | HackOn Systems", "A new project from HackOn Systems, taking shape. More soon.", "buzzybox/buzzybox-intro.png")),
-        encoding="utf-8", newline="\n")
-    print("built:", ", ".join(sorted(p.name for p in SITE.glob("*.html"))))
+    static_logos()
+    (SITE / "bodies").mkdir(parents=True, exist_ok=True)
+    docs = [("docs/INSTALL.md", "install.html", "install", "Install \u2014 " + "HackOn Photo & Video DeDupe"),
+            ("docs/HELP.md", "help.html", "help", "Help \u2014 " + "HackOn Photo & Video DeDupe")]
+    bodies = [("dedupe.html", landing(), "overview", "HackOn Photo & Video DeDupe")]
+    for src, out, cur, title in docs:
+        bodies.append((out, "<div class='wrap doc'>" + helpdocs.render((ROOT / src).read_text(encoding="utf-8")) + "</div>", cur, title))
+    for out, body, cur, title in bodies:
+        (SITE / "bodies" / out).write_text(body, encoding="utf-8", newline="\n")
+        (SITE / out).write_text(page(title, body, cur), encoding="utf-8", newline="\n")
+    print("built:", ", ".join(o for o, _, _, _ in bodies), "(bodies in site/bodies)")
 
 
 if __name__ == "__main__":
