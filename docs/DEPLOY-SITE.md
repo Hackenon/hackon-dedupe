@@ -1,5 +1,14 @@
 # Deploy the HackOn Systems website → hackonsystems.com
 
+> **UPDATE (2026-12-10): the website build and deploy tools moved to `HackOn LLC\03_Website\tools`.**
+> This project now builds only its own pages: `python tools/build_site.py` writes `site\bodies\`
+> (dedupe, install, help) and local preview pages in `site\`. To publish, the owner runs the company build
+> (`HackOn LLC\03_Website\tools\build_site.py`); it checks this project's `site\bodies\` for updates, copies them into
+> `HackOn LLC\03_Website\source\pages\dedupe\` and rebuilds. `tools\deploy_site.py`,
+> `tools\site_pages\` and `docs\ABOUT.md` were removed from this project (the About page now lives in
+> `HackOn LLC\03_Website\source\pages\about.html`). Text below that mentions them is out of date.
+
+
 The website is the static files in `site/` (HTML/CSS/SVG). It's gitignored in this
 code repo, so it gets its own **public** repo and is served by **GitHub Pages** at
 your GoDaddy domain `hackonsystems.com`. Free GitHub Pages requires a *public* repo
@@ -15,7 +24,7 @@ github.com → **New repository**
 
 **Easy — web upload (no git):**
 1. On the new empty repo page, click **"uploading an existing file."**
-2. In Explorer, open `C:\Claude\Projects\hackon-dedupe\site`, select **everything inside** it
+2. In Explorer, open `C:\Claude\Projects\HackOn LLC\02_Projects\01_DeDupe\site`, select **everything inside** it
    (`index.html`, `about.html`, `help.html`, `install.html`, `style.css`, `CNAME`,
    the `assets` folder) and **drag it onto the page.** Keep the `assets` folder and the
    `CNAME` file — both are required.
@@ -24,8 +33,8 @@ github.com → **New repository**
 **Git (if you prefer):**
 ```
 # from a COPY of the site folder, outside this repo:
-Copy-Item -Recurse C:\Claude\Projects\hackon-dedupe\site C:\Claude\Projects\hackonsystems-site
-cd C:\Claude\Projects\hackonsystems-site
+Copy-Item -Recurse <your hackon-dedupe folder>\site <a new folder outside this repo>
+cd <that new folder>
 git init
 git add .
 git commit -m "HackOn Systems website"

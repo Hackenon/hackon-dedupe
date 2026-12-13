@@ -47,3 +47,16 @@ HackOn-Setup.zip
 HackOn-Setup.exe
 icon-preview.png
 SHA256SUMS.txt
+
+# Notes from the HackOn LLC project (private; owner 2026-12-11)
+00_MESSAGES.md
+00_TO_MANAGER.md
+
+# Build check tool (company tool; owner 2026-12-11)
+build_all.bat
+10_Reports/
+11_Archive/
+
+# Audit starter pack (private; owner 2026-12-11)
+00_START_HERE.md
+07_Audits/
