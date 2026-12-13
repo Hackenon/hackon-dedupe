@@ -1,0 +1,54 @@
+#!/bin/sh
+# DeDupe copy of the kit hook (adds settings.json* and *.pre-providers). Master: HackOn LLC\07_Audits\kit\hooks.
+# BuzzyBox pre-commit: refuse to commit secrets (Wi-Fi passwords, keys, tokens).
+# Rule set 2026-12-10 after a real Wi-Fi password was found in git history.
+# Turn on once per clone:  git config core.hooksPath .githooks   (setup-hooks.sh does it)
+# False alarm on one line? Put the word  secret-ok  in a comment on that line.
+# Never use  git commit --no-verify  to get past this. Fix the file instead.
+
+bad=0
+
+# 1. File names that should never be committed
+for f in $(git diff --cached --name-only --diff-filter=ACMR); do
+  case "$f" in
+    settings.json|settings.json.*|*/settings.json|*/settings.json.*|*.pre-providers|    */secrets.h|secrets.h|*/.env|.env|*/.env.*|.env.*|*.pem|*.key|*.p12|*.pfx|*.jks|*.keystore|*id_rsa*|*id_ed25519*|*/credentials.json|credentials.json|*/local.secrets*|*.secret)
+      echo "BLOCKED: $f is a secrets file. Keep it local and git-ignored."; bad=1 ;;
+  esac
+done
+
+# 1b. Private folders: planning docs, CAD, company files and labels must never be committed (owner, 2026-12-10)
+for f in $(git diff --cached --name-only --diff-filter=ACMR); do
+  case "$f" in
+    Planning/*|"HackOn LLC"/*|Labels/*|*/Planning/*)
+      echo "BLOCKED: $f is in a private folder (Planning, HackOn LLC or Labels). These stay out of git."; bad=1 ;;
+  esac
+done
+
+# 2. Secret-looking text in lines being added
+added=$(git diff --cached -U0 --no-color --diff-filter=ACMR | grep -E '^\+' | grep -vE '^\+\+\+' | grep -v 'secret-ok')
+
+hit() {  # $1 = label, $2 = pattern
+  m=$(printf '%s\n' "$added" | grep -inE "$2" | head -3)
+  if [ -n "$m" ]; then
+    echo "BLOCKED ($1): a line being added looks like a secret. Line text is not shown on purpose."
+    bad=1
+  fi
+}
+
+hit "private key"        'BEGIN (RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY'
+hit "AWS key"            'AKIA[0-9A-Z]{16}'
+hit "GitHub token"       'gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}'
+hit "Slack/Google token" 'xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}'
+hit "Anthropic/OpenAI key" 'sk-(ant-)?[A-Za-z0-9_-]{30,}'
+hit "password or key assignment" '(pass(word|wd)?|pwd|psk|secret|token|api[_-]?key|wifi[_-]?pass)[A-Za-z0-9_]*[[:space:]]*(=|:)[[:space:]]*"[^"$%{<]{4,}"'
+hit "password #define"   '#define[[:space:]]+[A-Za-z0-9_]*(PASS|PWD|PSK|SECRET|TOKEN|APIKEY|API_KEY)[A-Za-z0-9_]*[[:space:]]+"[^"]{4,}"'
+hit "WiFi.begin literals" 'WiFi\.begin\([[:space:]]*"[^"]+"[[:space:]]*,[[:space:]]*"[^"]+"'
+
+if [ "$bad" -ne 0 ]; then
+  echo
+  echo "Commit stopped. Move the value into a git-ignored file (for example Hardware/src/cam/secrets.h),"
+  echo "unstage the file (git restore --staged <file>), and commit again."
+  echo "If it is a false alarm, add  secret-ok  in a comment on that line."
+  exit 1
+fi
+exit 0
